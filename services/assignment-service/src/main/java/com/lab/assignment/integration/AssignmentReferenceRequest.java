@@ -1,4 +1,7 @@
 package com.lab.assignment.integration;
 
-public record AssignmentReferenceRequest(Long teacherId, Long classId, Long subjectId) {
+/**
+ * teacherId — указан администратором явно; teacherUserId — users.id учителя из JWT.
+ */
+public record AssignmentReferenceRequest(Long teacherId, Long teacherUserId, Long classId, Long subjectId) {
 }

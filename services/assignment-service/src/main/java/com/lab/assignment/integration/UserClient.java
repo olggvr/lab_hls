@@ -1,6 +1,7 @@
 package com.lab.assignment.integration;
 
 import com.lab.assignment.exception.DownstreamUnavailableException;
+import com.lab.common.web.RemoteErrors;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cloud.client.circuitbreaker.ReactiveCircuitBreaker;
 import org.springframework.stereotype.Component;
@@ -20,16 +21,24 @@ public class UserClient {
 
     public Mono<AssignmentReferenceResponse> resolveAssignment(AssignmentReferenceRequest request) {
         return execute(webClient.post().uri("/assignment").bodyValue(request).retrieve()
+                .onStatus(RemoteErrors.clientError(), RemoteErrors.rejected())
                 .bodyToMono(AssignmentReferenceResponse.class));
     }
 
     public Mono<StudentReferenceResponse> resolveStudent(StudentReferenceRequest request) {
         return execute(webClient.post().uri("/student").bodyValue(request).retrieve()
+                .onStatus(RemoteErrors.clientError(), RemoteErrors.rejected())
                 .bodyToMono(StudentReferenceResponse.class));
     }
 
+    public Mono<AccessScopeResponse> accessScope(Long userId) {
+        return execute(webClient.get().uri("/access-scope/{userId}", userId).retrieve()
+                .onStatus(RemoteErrors.clientError(), RemoteErrors.rejected())
+                .bodyToMono(AccessScopeResponse.class));
+    }
+
     private <T> Mono<T> execute(Mono<T> call) {
-        return circuitBreaker.run(call, failure -> Mono.error(
-                new DownstreamUnavailableException("User Service временно недоступен")));
+        return circuitBreaker.run(call, RemoteErrors.fallback(
+                failure -> new DownstreamUnavailableException("User Service временно недоступен")));
     }
 }

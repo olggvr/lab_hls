@@ -2,7 +2,10 @@ package com.lab.assignment.exception;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import com.lab.common.web.DownstreamRejectedException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.web.bind.support.WebExchangeBindException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -29,6 +32,24 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.CONFLICT)
     Mono<ApiError> conflict(ConflictException ex, ServerWebExchange exchange) {
         return error(HttpStatus.CONFLICT, ex.getMessage(), exchange, Map.of());
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    Mono<ApiError> forbidden(AccessDeniedException ex, ServerWebExchange exchange) {
+        return error(HttpStatus.FORBIDDEN, ex.getMessage(), exchange, Map.of());
+    }
+
+    @ExceptionHandler(DownstreamRejectedException.class)
+    Mono<ResponseEntity<ApiError>> rejected(DownstreamRejectedException ex, ServerWebExchange exchange) {
+        HttpStatus status = HttpStatus.resolve(ex.status()) == null ? HttpStatus.BAD_REQUEST : HttpStatus.valueOf(ex.status());
+        return error(status, ex.getMessage(), exchange, Map.of()).map(body -> ResponseEntity.status(status).body(body));
+    }
+
+    @ExceptionHandler(BadRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    Mono<ApiError> badRequest(BadRequestException ex, ServerWebExchange exchange) {
+        return error(HttpStatus.BAD_REQUEST, ex.getMessage(), exchange, Map.of());
     }
 
     @ExceptionHandler(DownstreamUnavailableException.class)

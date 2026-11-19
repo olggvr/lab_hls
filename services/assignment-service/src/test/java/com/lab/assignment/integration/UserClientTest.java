@@ -32,7 +32,7 @@ class UserClientTest {
         UserClient client = new UserClient(builder, passThroughCircuitBreaker());
 
         Mono<AssignmentReferenceResponse> result = client.resolveAssignment(
-                new AssignmentReferenceRequest(1L, 3L, 4L));
+                new AssignmentReferenceRequest(1L, null, 3L, 4L));
         assertThat(request.get()).isNull();
 
         StepVerifier.create(result)

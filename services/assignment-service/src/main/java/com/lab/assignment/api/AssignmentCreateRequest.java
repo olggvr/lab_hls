@@ -8,8 +8,12 @@ import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
 
+/**
+ * teacherId: учителю указывать не нужно (берётся из JWT; если указан — должен совпадать с ним),
+ * администратор обязан указать, от чьего имени создаётся ДЗ.
+ */
 public record AssignmentCreateRequest(
-        @NotNull @Positive Long teacherId,
+        @Positive Long teacherId,
         @NotNull @Positive Long classId,
         @NotNull @Positive Long subjectId,
         @NotBlank @Size(max = 200) String title,

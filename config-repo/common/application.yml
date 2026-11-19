@@ -9,13 +9,36 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,circuitbreakers,circuitbreakerevents
+        include: health,info,circuitbreakers,circuitbreakerevents,refresh
   endpoint:
     health:
       show-details: always
 
 spring:
+  # ---------------------------------------------------------------- Kafka (кластер из 3 брокеров)
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      # запись подтверждается, только когда её получили min.insync.replicas брокеров
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 15000
+    consumer:
+      group-id: ${spring.application.name}
+      auto-offset-reset: earliest
   cloud:
+    # Spring Cloud Bus поверх Kafka: POST /actuator/busrefresh на config-server ->
+    # событие RefreshRemoteApplicationEvent в топик springCloudBus -> все сервисы перечитывают конфиг
+    bus:
+      enabled: true
+    stream:
+      kafka:
+        binder:
+          brokers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+          replication-factor: ${KAFKA_REPLICATION_FACTOR:3}
     openfeign:
       circuitbreaker:
         enabled: true
@@ -29,6 +52,19 @@ app:
   validation:
     domain:
       enabled: ${DOMAIN_VALIDATION_ENABLED:true}
+  # ---------------------------------------------------------------- ЛР3: JWT
+  security:
+    jwt:
+      # секрет НЕ хранится в git: значение подставляет сам сервис из переменной окружения JWT_SECRET
+      secret: ${JWT_SECRET}
+      issuer: ${JWT_ISSUER:school-auth}
+      access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:30m}
+      service-token-ttl: 5m
+  kafka:
+    topics:
+      partitions: 3
+      replication-factor: ${KAFKA_REPLICATION_FACTOR:3}
+      min-insync-replicas: ${KAFKA_MIN_INSYNC_REPLICAS:2}
 
 resilience4j:
   circuitbreaker:
@@ -39,3 +75,6 @@ resilience4j:
         failureRateThreshold: 50
         waitDurationInOpenState: 10s
         permittedNumberOfCallsInHalfOpenState: 3
+        # 4xx другого сервиса (нет прав, нет объекта) — это не отказ, CB его не считает
+        ignoreExceptions:
+          - com.lab.common.web.DownstreamRejectedException

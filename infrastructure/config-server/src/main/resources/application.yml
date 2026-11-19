@@ -11,6 +11,16 @@ spring:
           default-label: ${CONFIG_GIT_LABEL:main}
           clone-on-start: true
           force-pull: true
+    # ЛР3: событие «конфигурация изменилась» доставляется сервисам через Kafka (топик springCloudBus)
+    bus:
+      enabled: true
+    stream:
+      kafka:
+        binder:
+          brokers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+          replication-factor: ${KAFKA_REPLICATION_FACTOR:3}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 server:
   port: ${CONFIG_PORT:8888}
 eureka:
@@ -21,4 +31,18 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,busrefresh,busenv
+
+---
+# Профиль для живой демонстрации обновления конфигурации: config-repo монтируется с хоста
+# (docker-compose: ./config-repo:/config-live:ro), правка файла + POST /actuator/busrefresh -> сервисы
+# получают новые значения через Kafka без перезапуска.
+spring:
+  config:
+    activate:
+      on-profile: native
+  cloud:
+    config:
+      server:
+        native:
+          search-locations: file:/config-live/common,file:/config-live/{application}

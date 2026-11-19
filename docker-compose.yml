@@ -7,7 +7,41 @@ x-health: &health
   timeout: 3s
   retries: 30
 
+# Общие переменные всех Spring-сервисов: Config Server, Eureka, Kafka и секрет JWT.
+# Секреты берутся из .env (см. .env.example) и в git не попадают.
+x-spring-env: &spring-env
+  CONFIG_SERVER_URL: http://config-server:8888
+  EUREKA_URL: http://eureka-server:8761/eureka/
+  KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required (see .env.example)}
+
+x-kafka-env: &kafka-env
+  CLUSTER_ID: ${KAFKA_CLUSTER_ID:-5L6g3nShT-eMCtK--X86sw}
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+  # надёжность: каждая запись хранится на 3 брокерах, подтверждается при 2 живых репликах
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_NUM_PARTITIONS: 3
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
+
+x-kafka-health: &kafka-health
+  test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+  interval: 10s
+  timeout: 10s
+  retries: 30
+  start_period: 20s
+
 services:
+  # ------------------------------------------------------------------ базы данных
   user-db:
     <<: *app
     image: postgres:16.4-alpine
@@ -60,6 +94,67 @@ services:
       <<: *health
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
 
+  # ------------------------------------------------------------------ Kafka: кластер из 3 брокеров (KRaft, без ZooKeeper)
+  kafka-1:
+    <<: *app
+    image: apache/kafka:3.9.0
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:9092
+    volumes: [kafka-1-data:/var/lib/kafka/data]
+    healthcheck: *kafka-health
+
+  kafka-2:
+    <<: *app
+    image: apache/kafka:3.9.0
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092
+    volumes: [kafka-2-data:/var/lib/kafka/data]
+    healthcheck: *kafka-health
+
+  kafka-3:
+    <<: *app
+    image: apache/kafka:3.9.0
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092
+    volumes: [kafka-3-data:/var/lib/kafka/data]
+    healthcheck: *kafka-health
+
+  # Веб-интерфейс для демонстрации: топики, партиции, реплики, сообщения
+  kafka-ui:
+    <<: *app
+    image: provectuslabs/kafka-ui:v0.7.2
+    depends_on:
+      kafka-1: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
+    environment:
+      KAFKA_CLUSTERS_0_NAME: school
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+    ports: ["${KAFKA_UI_PORT:-8090}:8080"]
+
+  # ------------------------------------------------------------------ S3-хранилище файлов
+  minio:
+    <<: *app
+    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-school-minio}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?S3_SECRET_KEY is required (see .env.example)}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes: [minio-data:/data]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "mc", "ready", "local"]
+
+  # ------------------------------------------------------------------ инфраструктура Spring Cloud
   eureka-server:
     <<: *app
     build:
@@ -77,15 +172,24 @@ services:
       dockerfile: infrastructure/config-server/Dockerfile
     depends_on:
       eureka-server: {condition: service_healthy}
+      kafka-1: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
     environment:
       EUREKA_URL: http://eureka-server:8761/eureka/
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
       CONFIG_GIT_URI: file:/config-repo
       CONFIG_GIT_LABEL: main
+      # git (по умолчанию) — конфиги из git-репозитория внутри образа;
+      # native — конфиги с хоста (./config-repo), для живой демонстрации busrefresh
+      SPRING_PROFILES_ACTIVE: ${CONFIG_SERVER_PROFILE:-git}
+    volumes: ["./config-repo:/config-live:ro"]
     ports: ["${CONFIG_PORT:-8888}:8888"]
     healthcheck:
       <<: *health
       test: ["CMD-SHELL", "wget -q -O- http://localhost:8888/actuator/health | grep -q UP"]
 
+  # ------------------------------------------------------------------ бизнес-сервисы
   user-service:
     <<: *app
     build:
@@ -95,16 +199,31 @@ services:
       user-db: {condition: service_healthy}
       config-server: {condition: service_healthy}
     environment:
-      CONFIG_SERVER_URL: http://config-server:8888
-      EUREKA_URL: http://eureka-server:8761/eureka/
+      <<: *spring-env
       USER_DB_URL: jdbc:postgresql://user-db:5432/users
       USER_DB_USER: ${DB_USER:-school}
       USER_DB_PASSWORD: ${DB_PASSWORD:-school}
       USER_LIQUIBASE_CONTEXTS: ${USER_LIQUIBASE_CONTEXTS:-demo}
+      APP_BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
     ports: ["${USER_PORT:-8081}:8081"]
     healthcheck:
       <<: *health
       test: ["CMD-SHELL", "wget -q -O- http://localhost:8081/actuator/health | grep -q UP"]
+
+  auth-service:
+    <<: *app
+    build:
+      context: .
+      args: {MODULE: services/auth-service}
+    depends_on:
+      config-server: {condition: service_healthy}
+      user-service: {condition: service_healthy}
+    environment:
+      <<: *spring-env
+    ports: ["${AUTH_PORT:-8085}:8085"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -q -O- http://localhost:8085/actuator/health | grep -q UP"]
 
   message-service:
     <<: *app
@@ -116,8 +235,7 @@ services:
       config-server: {condition: service_healthy}
       user-service: {condition: service_healthy}
     environment:
-      CONFIG_SERVER_URL: http://config-server:8888
-      EUREKA_URL: http://eureka-server:8761/eureka/
+      <<: *spring-env
       MESSAGE_DB_URL: r2dbc:postgresql://message-db:5432/messages
       MESSAGE_DB_USER: ${DB_USER:-school}
       MESSAGE_DB_PASSWORD: ${DB_PASSWORD:-school}
@@ -136,8 +254,7 @@ services:
       config-server: {condition: service_healthy}
       user-service: {condition: service_healthy}
     environment:
-      CONFIG_SERVER_URL: http://config-server:8888
-      EUREKA_URL: http://eureka-server:8761/eureka/
+      <<: *spring-env
       ASSIGNMENT_DB_URL: r2dbc:postgresql://assignment-db:5432/assignments
       ASSIGNMENT_DB_USER: ${DB_USER:-school}
       ASSIGNMENT_DB_PASSWORD: ${DB_PASSWORD:-school}
@@ -156,10 +273,8 @@ services:
       config-server: {condition: service_healthy}
       user-service: {condition: service_healthy}
       assignment-service: {condition: service_healthy}
-      message-service: {condition: service_healthy}
     environment:
-      CONFIG_SERVER_URL: http://config-server:8888
-      EUREKA_URL: http://eureka-server:8761/eureka/
+      <<: *spring-env
       GRADES_DB_URL: jdbc:postgresql://grades-db:5432/grades
       GRADES_DB_USER: ${DB_USER:-school}
       GRADES_DB_PASSWORD: ${DB_PASSWORD:-school}
@@ -168,19 +283,40 @@ services:
       <<: *health
       test: ["CMD-SHELL", "wget -q -O- http://localhost:8084/actuator/health | grep -q UP"]
 
+  file-service:
+    <<: *app
+    build:
+      context: .
+      args: {MODULE: services/file-service}
+    depends_on:
+      config-server: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    environment:
+      <<: *spring-env
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-school-minio}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY is required (see .env.example)}
+      S3_BUCKET: ${S3_BUCKET:-school-files}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+    ports: ["${FILE_PORT:-8086}:8086"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -q -O- http://localhost:8086/actuator/health | grep -q UP"]
+
   api-gateway:
     <<: *app
     build:
       context: .
       args: {MODULE: infrastructure/api-gateway}
     depends_on:
+      auth-service: {condition: service_healthy}
       user-service: {condition: service_healthy}
       assignment-service: {condition: service_healthy}
       grades-service: {condition: service_healthy}
       message-service: {condition: service_healthy}
+      file-service: {condition: service_healthy}
     environment:
-      CONFIG_SERVER_URL: http://config-server:8888
-      EUREKA_URL: http://eureka-server:8761/eureka/
+      <<: *spring-env
     ports: ["${GATEWAY_PORT:-8080}:8080"]
     healthcheck:
       <<: *health
@@ -194,3 +330,7 @@ volumes:
   message-data:
   assignment-data:
   grades-data:
+  kafka-1-data:
+  kafka-2-data:
+  kafka-3-data:
+  minio-data:

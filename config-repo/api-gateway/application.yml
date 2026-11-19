@@ -7,6 +7,18 @@ spring:
       server:
         webflux:
           routes:
+            - id: auth-service
+              uri: lb://auth-service
+              predicates:
+                - Path=/api/auth/**
+            - id: file-service
+              uri: lb://file-service
+              predicates:
+                - Path=/api/files/**
+            - id: notifications
+              uri: lb://message-service
+              predicates:
+                - Path=/api/notifications/**
             - id: grades-assignment-api
               uri: lb://grades-service
               predicates:
@@ -51,15 +63,29 @@ spring:
                 - Path=/docs/message/v3/api-docs
               filters:
                 - StripPrefix=2
+            - id: auth-docs
+              uri: lb://auth-service
+              predicates:
+                - Path=/docs/auth/v3/api-docs
+              filters:
+                - StripPrefix=2
+            - id: file-docs
+              uri: lb://file-service
+              predicates:
+                - Path=/docs/file/v3/api-docs
+              filters:
+                - StripPrefix=2
+          # ЛР3: автоматические маршруты /{service-id}/** выключены — наружу открыты только явные маршруты
           discovery:
             locator:
-              enabled: true
-              lower-case-service-id: true
+              enabled: false
 
 springdoc:
   swagger-ui:
     path: /swagger-ui
     urls:
+      - name: Auth Service
+        url: /docs/auth/v3/api-docs
       - name: User Service
         url: /docs/user/v3/api-docs
       - name: Assignment Service
@@ -68,3 +94,5 @@ springdoc:
         url: /docs/grades/v3/api-docs
       - name: Message Service
         url: /docs/message/v3/api-docs
+      - name: File Service
+        url: /docs/file/v3/api-docs

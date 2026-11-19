@@ -1,0 +1,14 @@
+server:
+  port: ${AUTH_PORT:8085}
+  error:
+    include-message: always
+
+spring:
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs

@@ -1,11 +1,13 @@
 package com.lab.school.service;
 
+import com.lab.school.dto.user.PasswordChangeRequest;
 import com.lab.school.dto.user.UserCreateRequest;
 import com.lab.school.dto.user.UserResponse;
 import com.lab.school.dto.user.UserUpdateRequest;
 import com.lab.school.entity.Role;
 import com.lab.school.entity.User;
 import com.lab.school.entity.enums.UserRole;
+import com.lab.school.event.UserChangedDomainEvent;
 import com.lab.school.exception.BusinessException;
 import com.lab.school.exception.ConflictException;
 import com.lab.school.exception.NotFoundException;
@@ -13,7 +15,9 @@ import com.lab.school.mapper.UserMapper;
 import com.lab.school.repository.RoleRepository;
 import com.lab.school.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +29,10 @@ import java.util.stream.Collectors;
 /**
  * Модуль пользователей. Единственный владелец users и roles: остальные модули
  * получают пользователя через {@link #requireUser(Long)}, а не через UserRepository.
+ * <p>
+ * Пароль принимается только при создании/смене и сразу хешируется BCrypt. Об изменениях
+ * пользователей остальные сервисы узнают из Kafka ({@link UserChangedDomainEvent} публикуется
+ * после коммита транзакции).
  */
 @Service
 @RequiredArgsConstructor
@@ -34,6 +42,8 @@ public class UserService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final UserMapper userMapper;
+    private final PasswordEncoder passwordEncoder;
+    private final ApplicationEventPublisher events;
 
     public Page<UserResponse> listUsers(int page, int size) {
         return userRepository.findAll(PageRequests.byId(page, size)).map(userMapper::toResponse);
@@ -57,8 +67,11 @@ public class UserService {
         user.setEmail(request.email());
         user.setPhone(request.phone());
         user.setRole(request.role());
+        user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.getRoles().add(requireRoleEntity(request.role()));
-        return userMapper.toResponse(userRepository.save(user));
+        User saved = userRepository.save(user);
+        events.publishEvent(UserChangedDomainEvent.of(UserChangedDomainEvent.Type.CREATED, saved));
+        return userMapper.toResponse(saved);
     }
 
     @Transactional
@@ -70,13 +83,38 @@ public class UserService {
         user.setFullName(request.fullName());
         user.setEmail(request.email());
         user.setPhone(request.phone());
-        return userMapper.toResponse(userRepository.saveAndFlush(user));
+        User saved = userRepository.saveAndFlush(user);
+        events.publishEvent(UserChangedDomainEvent.of(UserChangedDomainEvent.Type.UPDATED, saved));
+        return userMapper.toResponse(saved);
     }
 
     @Transactional
     public void deleteUser(Long id) {
-        userRepository.delete(requireUser(id));
+        User user = requireUser(id);
+        UserChangedDomainEvent event = UserChangedDomainEvent.of(UserChangedDomainEvent.Type.DELETED, user);
+        userRepository.delete(user);
         userRepository.flush();
+        events.publishEvent(event);
+    }
+
+    /**
+     * Смена собственного пароля: нужен текущий пароль.
+     */
+    @Transactional
+    public void changePassword(Long userId, PasswordChangeRequest request) {
+        User user = requireUser(userId);
+        if (user.getPasswordHash() == null || !passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new BusinessException("Текущий пароль указан неверно");
+        }
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+    }
+
+    /**
+     * Сброс пароля администратором (SUPERVISOR).
+     */
+    @Transactional
+    public void resetPassword(Long userId, String newPassword) {
+        requireUser(userId).setPasswordHash(passwordEncoder.encode(newPassword));
     }
 
     @Transactional
@@ -86,6 +124,7 @@ public class UserService {
             throw new ConflictException("У пользователя уже есть роль " + roleName);
         }
         user.getRoles().add(requireRoleEntity(roleName));
+        events.publishEvent(UserChangedDomainEvent.of(UserChangedDomainEvent.Type.UPDATED, user));
         return userMapper.toResponse(user);
     }
 
@@ -99,6 +138,7 @@ public class UserService {
         if (!removed) {
             throw new BusinessException("У пользователя нет роли " + roleName);
         }
+        events.publishEvent(UserChangedDomainEvent.of(UserChangedDomainEvent.Type.UPDATED, user));
         return userMapper.toResponse(user);
     }
 

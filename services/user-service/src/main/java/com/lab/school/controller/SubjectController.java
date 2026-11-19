@@ -10,6 +10,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,7 +35,8 @@ public class SubjectController {
 
     private final SubjectService subjectService;
 
-    @Operation(summary = "Список предметов (постранично, не более 50)")
+    @Operation(summary = "Список предметов (постранично, не более 50)", description = "Доступ: любой аутентифицированный")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     public ResponseEntity<List<SubjectResponse>> listSubjects(
             @RequestParam(defaultValue = DEFAULT_PAGE) @Min(0) int page,
@@ -42,27 +44,31 @@ public class SubjectController {
         return ResponseEntity.ok(subjectService.listSubjects(page, size).getContent());
     }
 
-    @Operation(summary = "Предмет по id")
+    @Operation(summary = "Предмет по id", description = "Доступ: любой аутентифицированный")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/{id}")
     public ResponseEntity<SubjectResponse> getSubject(@PathVariable Long id) {
         return ResponseEntity.ok(subjectService.getSubject(id));
     }
 
-    @Operation(summary = "Создать предмет")
+    @Operation(summary = "Создать предмет", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @PostMapping
     public ResponseEntity<SubjectResponse> createSubject(@Valid @RequestBody SubjectRequest request) {
         SubjectResponse created = subjectService.createSubject(request);
         return ResponseEntity.created(Locations.of(created.id())).body(created);
     }
 
-    @Operation(summary = "Переименовать предмет")
+    @Operation(summary = "Переименовать предмет", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @PutMapping("/{id}")
     public ResponseEntity<SubjectResponse> updateSubject(@PathVariable Long id,
                                                          @Valid @RequestBody SubjectRequest request) {
         return ResponseEntity.ok(subjectService.updateSubject(id, request));
     }
 
-    @Operation(summary = "Удалить предмет")
+    @Operation(summary = "Удалить предмет", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteSubject(@PathVariable Long id) {
         subjectService.deleteSubject(id);

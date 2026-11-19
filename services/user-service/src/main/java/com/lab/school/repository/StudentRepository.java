@@ -15,6 +15,10 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
 
     boolean existsByUserId(Long userId);
 
+    boolean existsByIdAndUser_Id(Long id, Long userId);
+
+    boolean existsBySchoolClass_IdAndUser_Id(Long classId, Long userId);
+
     Optional<Student> findByUserId(Long userId);
 
     @EntityGraph(attributePaths = {"user", "schoolClass"})

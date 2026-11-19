@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,7 +38,8 @@ public class TeacherController {
 
     private final TeacherService teacherService;
 
-    @Operation(summary = "Список учителей (постранично, не более 50)")
+    @Operation(summary = "Список учителей (постранично, не более 50)", description = "Доступ: любой аутентифицированный (родители получают контакты учителей)")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     public ResponseEntity<List<TeacherResponse>> listTeachers(
             @RequestParam(defaultValue = DEFAULT_PAGE) @Min(0) int page,
@@ -45,40 +47,46 @@ public class TeacherController {
         return ResponseEntity.ok(teacherService.listTeachers(page, size).getContent());
     }
 
-    @Operation(summary = "Учитель по id")
+    @Operation(summary = "Учитель по id", description = "Доступ: любой аутентифицированный (контакты учителя)")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/{id}")
     public ResponseEntity<TeacherResponse> getTeacher(@PathVariable Long id) {
         return ResponseEntity.ok(teacherService.getTeacher(id));
     }
 
-    @Operation(summary = "Создать профиль учителя для пользователя с ролью TEACHER")
+    @Operation(summary = "Создать профиль учителя для пользователя с ролью TEACHER", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @PostMapping
     public ResponseEntity<TeacherResponse> createTeacher(@Valid @RequestBody TeacherCreateRequest request) {
         TeacherResponse created = teacherService.createTeacher(request);
         return ResponseEntity.created(Locations.of(created.id())).body(created);
     }
 
-    @Operation(summary = "Сменить основной предмет учителя")
+    @Operation(summary = "Сменить основной предмет учителя", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @PutMapping("/{id}")
     public ResponseEntity<TeacherResponse> updateTeacher(@PathVariable Long id,
                                                          @Valid @RequestBody TeacherUpdateRequest request) {
         return ResponseEntity.ok(teacherService.updateTeacher(id, request));
     }
 
-    @Operation(summary = "Удалить профиль учителя")
+    @Operation(summary = "Удалить профиль учителя", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteTeacher(@PathVariable Long id) {
         teacherService.deleteTeacher(id);
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "Нагрузка учителя: классы и предметы по учебным годам")
+    @Operation(summary = "Нагрузка учителя: классы и предметы по учебным годам", description = "Доступ: любой аутентифицированный")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/{id}/workload")
     public ResponseEntity<List<WorkloadResponse>> listWorkload(@PathVariable Long id) {
         return ResponseEntity.ok(teacherService.listWorkload(id));
     }
 
-    @Operation(summary = "Назначить учителя на класс и предмет (M:N с доп. полем academic_year)")
+    @Operation(summary = "Назначить учителя на класс и предмет (M:N с доп. полем academic_year)", description = "Доступ: SUPERVISOR (назначение учителя на класс)")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @PostMapping("/{id}/workload")
     public ResponseEntity<WorkloadResponse> assignWorkload(@PathVariable Long id,
                                                            @Valid @RequestBody WorkloadRequest request) {
@@ -86,7 +94,8 @@ public class TeacherController {
         return ResponseEntity.created(Locations.of(created.id())).body(created);
     }
 
-    @Operation(summary = "Снять назначение")
+    @Operation(summary = "Снять назначение", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @DeleteMapping("/{id}/workload/{workloadId}")
     public ResponseEntity<Void> revokeWorkload(@PathVariable Long id, @PathVariable Long workloadId) {
         teacherService.revokeWorkload(id, workloadId);

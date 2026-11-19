@@ -9,10 +9,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 public class PasswordConfig {
 
     /**
-     * Пароли храним только в виде BCrypt-хеша.
+     * Пароли храним только в виде BCrypt-хеша (cost = 10, соль внутри хеша).
      */
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        return new BCryptPasswordEncoder(10);
     }
 }

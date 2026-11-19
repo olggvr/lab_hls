@@ -12,6 +12,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,7 +38,8 @@ public class SchoolClassController {
     private final SchoolClassService schoolClassService;
     private final StudentService studentService;
 
-    @Operation(summary = "Список классов (постранично, не более 50)")
+    @Operation(summary = "Список классов (постранично, не более 50)", description = "Доступ: любой аутентифицированный")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     public ResponseEntity<List<SchoolClassResponse>> listClasses(
             @RequestParam(defaultValue = DEFAULT_PAGE) @Min(0) int page,
@@ -45,33 +47,38 @@ public class SchoolClassController {
         return ResponseEntity.ok(schoolClassService.listClasses(page, size).getContent());
     }
 
-    @Operation(summary = "Класс по id")
+    @Operation(summary = "Класс по id", description = "Доступ: любой аутентифицированный")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/{id}")
     public ResponseEntity<SchoolClassResponse> getSchoolClass(@PathVariable Long id) {
         return ResponseEntity.ok(schoolClassService.getSchoolClass(id));
     }
 
-    @Operation(summary = "Ученики класса (One-to-Many classes -> students)")
+    @Operation(summary = "Ученики класса (One-to-Many classes -> students)", description = "Доступ: SUPERVISOR или учитель, ведущий предмет в этом классе")
+    @PreAuthorize("@access.canViewClassStudents(#id)")
     @GetMapping("/{id}/students")
     public ResponseEntity<List<StudentResponse>> listStudentsOfClass(@PathVariable Long id) {
         return ResponseEntity.ok(studentService.listStudentsOfClass(id));
     }
 
-    @Operation(summary = "Создать класс")
+    @Operation(summary = "Создать класс", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @PostMapping
     public ResponseEntity<SchoolClassResponse> createSchoolClass(@Valid @RequestBody SchoolClassRequest request) {
         SchoolClassResponse created = schoolClassService.createSchoolClass(request);
         return ResponseEntity.created(Locations.of(created.id())).body(created);
     }
 
-    @Operation(summary = "Обновить класс")
+    @Operation(summary = "Обновить класс", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @PutMapping("/{id}")
     public ResponseEntity<SchoolClassResponse> updateSchoolClass(@PathVariable Long id,
                                                                  @Valid @RequestBody SchoolClassRequest request) {
         return ResponseEntity.ok(schoolClassService.updateSchoolClass(id, request));
     }
 
-    @Operation(summary = "Удалить класс")
+    @Operation(summary = "Удалить класс", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteSchoolClass(@PathVariable Long id) {
         schoolClassService.deleteSchoolClass(id);

@@ -22,4 +22,10 @@ public interface ParentStudentRepository extends JpaRepository<ParentStudent, Lo
     Optional<ParentStudent> findByParentIdAndStudentId(Long parentId, Long studentId);
 
     boolean existsByParentIdAndStudentId(Long parentId, Long studentId);
+
+    /** Является ли пользователь (по users.id) родителем ученика. */
+    boolean existsByParent_User_IdAndStudent_Id(Long parentUserId, Long studentId);
+
+    /** Есть ли у родителя (по users.id) ребёнок в указанном классе. */
+    boolean existsByParent_User_IdAndStudent_SchoolClass_Id(Long parentUserId, Long classId);
 }

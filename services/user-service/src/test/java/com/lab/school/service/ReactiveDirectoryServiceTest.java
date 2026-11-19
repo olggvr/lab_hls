@@ -1,5 +1,6 @@
 package com.lab.school.service;
 
+import com.lab.school.repository.TeacherClassSubjectRepository;
 import com.lab.school.entity.Parent;
 import com.lab.school.entity.ParentStudent;
 import com.lab.school.entity.SchoolClass;
@@ -38,6 +39,7 @@ class ReactiveDirectoryServiceTest {
     @Mock TeacherService teacherService;
     @Mock SchoolClassService schoolClassService;
     @Mock SubjectService subjectService;
+    @Mock TeacherClassSubjectRepository workloadRepository;
 
     private ReactiveDirectoryService service;
     private User teacherUser;
@@ -49,7 +51,7 @@ class ReactiveDirectoryServiceTest {
     @BeforeEach
     void setUp() {
         service = new ReactiveDirectoryService(userService, studentService, parentStudentService,
-                parentService, teacherService, schoolClassService, subjectService);
+                parentService, teacherService, schoolClassService, subjectService, workloadRepository);
 
         teacherUser = user(2L, "Teacher", UserRole.TEACHER);
         teacher = new Teacher();
@@ -87,7 +89,7 @@ class ReactiveDirectoryServiceTest {
         StepVerifier.create(service.resolveDirect(new DirectAudienceRequest(2L, Set.of(4L, 7L))))
                 .assertNext(result -> assertThat(result.recipientIds()).containsExactly(4L, 7L))
                 .verifyComplete();
-        StepVerifier.create(service.resolveAssignment(new AssignmentReferenceRequest(10L, 20L, 30L)))
+        StepVerifier.create(service.resolveAssignment(new AssignmentReferenceRequest(10L, null, 20L, 30L)))
                 .assertNext(result -> assertThat(result.teacherUserId()).isEqualTo(2L))
                 .verifyComplete();
         StepVerifier.create(service.resolveStudent(new StudentReferenceRequest(40L, 20L)))

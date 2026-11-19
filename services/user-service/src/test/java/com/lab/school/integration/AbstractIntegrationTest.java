@@ -2,6 +2,14 @@ package com.lab.school.integration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
+import com.lab.common.events.DomainEventPublisher;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcBuilderCustomizer;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -15,9 +23,11 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -32,7 +42,37 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Import(AbstractIntegrationTest.DefaultSupervisorJwt.class)
 public abstract class AbstractIntegrationTest {
+
+    /** Пароль, с которым тесты создают пользователей. */
+    protected static final String PASSWORD = "Passw0rd1";
+
+    /**
+     * ЛР3: все API требуют JWT. По умолчанию каждый запрос выполняется от имени SUPERVISOR
+     * (+ роль SERVICE для /internal/**). Тесты прав доступа переопределяют это через {@link #as(long, String)}.
+     */
+    @TestConfiguration
+    static class DefaultSupervisorJwt {
+        @Bean
+        MockMvcBuilderCustomizer defaultJwt() {
+            return builder -> builder.defaultRequest(get("/").with(jwt()
+                    .jwt(token -> token.subject("admin").claim("uid", 1L)
+                            .claim("roles", List.of("SUPERVISOR", "SERVICE")))
+                    .authorities(new SimpleGrantedAuthority("ROLE_SUPERVISOR"),
+                            new SimpleGrantedAuthority("ROLE_SERVICE"))));
+        }
+    }
+
+    /** Kafka в тестах не нужна: события пользователей перехватываются моком. */
+    @MockitoBean
+    protected DomainEventPublisher domainEventPublisher;
+
+    /** JWT конкретного пользователя с одной ролью. */
+    protected static RequestPostProcessor as(long userId, String role) {
+        return jwt().jwt(token -> token.subject("user" + userId).claim("uid", userId).claim("roles", List.of(role)))
+                .authorities(new SimpleGrantedAuthority("ROLE_" + role));
+    }
 
     /**
      * Версия базы зафиксирована точным тегом: тесты должны идти на той же версии PostgreSQL,
@@ -104,7 +144,8 @@ public abstract class AbstractIntegrationTest {
                 "fullName", "Test " + username,
                 "email", username + "@test.local",
                 "phone", "+79990000000",
-                "role", role)));
+                "role", role,
+                "password", PASSWORD)));
     }
 
     protected long createSubject() throws Exception {

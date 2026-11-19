@@ -18,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -44,7 +45,8 @@ public class StudentController {
     private final StudentService studentService;
     private final ParentStudentService parentStudentService;
 
-    @Operation(summary = "Список учеников (постранично, не более 50)")
+    @Operation(summary = "Список учеников (постранично, не более 50)", description = "Доступ: SUPERVISOR (учитель смотрит своих учеников через /api/classes/{id}/students)")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @GetMapping
     public ResponseEntity<List<StudentResponse>> listStudents(
             @RequestParam(defaultValue = DEFAULT_PAGE) @Min(0) int page,
@@ -52,9 +54,10 @@ public class StudentController {
         return ResponseEntity.ok(studentService.listStudents(page, size).getContent());
     }
 
-    @Operation(summary = "Список учеников с общим количеством в заголовке X-Total-Count",
+    @Operation(summary = "Список учеников с общим количеством в заголовке X-Total-Count", description = "Доступ: SUPERVISOR",
             responses = @ApiResponse(responseCode = "200", headers = @Header(name = TOTAL_COUNT_HEADER,
                     description = "Общее количество учеников")))
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @GetMapping("/page")
     public ResponseEntity<List<StudentResponse>> listStudentsPage(
             @RequestParam(defaultValue = DEFAULT_PAGE) @Min(0) int page,
@@ -65,47 +68,54 @@ public class StudentController {
                 .body(result.getContent());
     }
 
-    @Operation(summary = "Ученик по id")
+    @Operation(summary = "Ученик по id", description = "Доступ: SUPERVISOR, сам ученик, его родитель, учитель его класса")
+    @PreAuthorize("@access.canViewStudent(#id)")
     @GetMapping("/{id}")
     public ResponseEntity<StudentResponse> getStudent(@PathVariable Long id) {
         return ResponseEntity.ok(studentService.getStudent(id));
     }
 
-    @Operation(summary = "Создать профиль ученика для пользователя с ролью STUDENT")
+    @Operation(summary = "Создать профиль ученика для пользователя с ролью STUDENT", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @PostMapping
     public ResponseEntity<StudentResponse> createStudent(@Valid @RequestBody StudentCreateRequest request) {
         StudentResponse created = studentService.createStudent(request);
         return ResponseEntity.created(Locations.of(created.id())).body(created);
     }
 
-    @Operation(summary = "Перевести ученика в другой класс")
+    @Operation(summary = "Перевести ученика в другой класс", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @PutMapping("/{id}")
     public ResponseEntity<StudentResponse> updateStudent(@PathVariable Long id,
                                                          @Valid @RequestBody StudentUpdateRequest request) {
         return ResponseEntity.ok(studentService.updateStudent(id, request));
     }
 
-    @Operation(summary = "Удалить профиль ученика")
+    @Operation(summary = "Удалить профиль ученика", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteStudent(@PathVariable Long id) {
         studentService.deleteStudent(id);
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "Контакты родителей ученика")
+    @Operation(summary = "Контакты родителей ученика", description = "Доступ: SUPERVISOR, учитель класса ученика, родитель ученика")
+    @PreAuthorize("@access.canViewParentsOfStudent(#id)")
     @GetMapping("/{id}/parents")
     public ResponseEntity<List<ParentContactResponse>> listParentsOfStudent(@PathVariable Long id) {
         return ResponseEntity.ok(parentStudentService.listParentsOfStudent(id));
     }
 
-    @Operation(summary = "Привязать родителя к ученику (M:N с доп. полем relation)")
+    @Operation(summary = "Привязать родителя к ученику (M:N с доп. полем relation)", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @PostMapping("/{id}/parents")
     public ResponseEntity<ParentContactResponse> linkParent(@PathVariable Long id,
                                                             @Valid @RequestBody ParentLinkRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(parentStudentService.linkParent(id, request));
     }
 
-    @Operation(summary = "Отвязать родителя от ученика")
+    @Operation(summary = "Отвязать родителя от ученика", description = "Доступ: SUPERVISOR")
+    @PreAuthorize("hasRole('SUPERVISOR')")
     @DeleteMapping("/{id}/parents/{parentId}")
     public ResponseEntity<Void> unlinkParent(@PathVariable Long id, @PathVariable Long parentId) {
         parentStudentService.unlinkParent(id, parentId);

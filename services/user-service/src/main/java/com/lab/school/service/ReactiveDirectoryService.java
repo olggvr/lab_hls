@@ -9,7 +9,9 @@ import com.lab.school.entity.Teacher;
 import com.lab.school.entity.User;
 import com.lab.school.entity.enums.UserRole;
 import com.lab.school.exception.BusinessException;
+import com.lab.school.integration.AccessScopeResponse;
 import com.lab.school.integration.AudienceResponse;
+import com.lab.school.repository.TeacherClassSubjectRepository;
 import com.lab.school.integration.AssignmentReferenceRequest;
 import com.lab.school.integration.AssignmentReferenceResponse;
 import com.lab.school.integration.BroadcastAudienceRequest;
@@ -41,6 +43,7 @@ public class ReactiveDirectoryService {
     private final TeacherService teacherService;
     private final SchoolClassService schoolClassService;
     private final SubjectService subjectService;
+    private final TeacherClassSubjectRepository workloadRepository;
 
     public Mono<AudienceResponse> resolveDirect(DirectAudienceRequest request) {
         return Mono.fromCallable(() -> {
@@ -57,7 +60,13 @@ public class ReactiveDirectoryService {
 
     public Mono<AssignmentReferenceResponse> resolveAssignment(AssignmentReferenceRequest request) {
         return Mono.fromCallable(() -> {
-            Teacher teacher = teacherService.requireTeacher(request.teacherId());
+            Teacher teacher = request.teacherId() != null
+                    ? teacherService.requireTeacher(request.teacherId())
+                    : teacherService.findTeacherByUserId(request.teacherUserId()).orElseThrow(() ->
+                    new BusinessException("Пользователь id=" + request.teacherUserId() + " не является учителем"));
+            if (request.teacherUserId() != null && !teacher.getUser().getId().equals(request.teacherUserId())) {
+                throw new BusinessException("Учитель id=" + teacher.getId() + " не соответствует текущему пользователю");
+            }
             SchoolClass schoolClass = schoolClassService.requireSchoolClass(request.classId());
             Subject subject = subjectService.requireSubject(request.subjectId());
             if (!teacherService.existsWorkload(teacher.getId(), schoolClass.getId(), subject.getId())) {
@@ -109,6 +118,33 @@ public class ReactiveDirectoryService {
                 case TEACHER -> new GradeScopeResponse(user.getRole().name(), List.of(),
                         teacherService.findTeacherByUserId(userId).map(Teacher::getId).orElse(null));
                 case SUPERVISOR -> throw new BusinessException("У администратора нет оценок");
+            };
+        }).subscribeOn(Schedulers.boundedElastic());
+    }
+
+    /**
+     * Зона видимости пользователя: на её основе assignment- и grades-service фильтруют данные.
+     */
+    public Mono<AccessScopeResponse> resolveAccessScope(Long userId) {
+        return Mono.fromCallable(() -> {
+            User user = userService.requireUser(userId);
+            return switch (user.getRole()) {
+                case STUDENT -> studentService.findStudentByUserId(userId)
+                        .map(s -> new AccessScopeResponse(userId, user.getRole().name(), null,
+                                List.of(s.getId()), List.of(s.getSchoolClass().getId())))
+                        .orElseGet(() -> new AccessScopeResponse(userId, user.getRole().name(), null, List.of(), List.of()));
+                case PARENT -> parentService.findParentByUserId(userId)
+                        .map(parent -> {
+                            List<ParentStudent> links = parentStudentService.collectLinksOfParent(parent.getId());
+                            return new AccessScopeResponse(userId, user.getRole().name(), null,
+                                    links.stream().map(l -> l.getStudent().getId()).distinct().toList(),
+                                    links.stream().map(l -> l.getStudent().getSchoolClass().getId()).distinct().toList());
+                        })
+                        .orElseGet(() -> new AccessScopeResponse(userId, user.getRole().name(), null, List.of(), List.of()));
+                case TEACHER -> new AccessScopeResponse(userId, user.getRole().name(),
+                        teacherService.findTeacherByUserId(userId).map(Teacher::getId).orElse(null),
+                        List.of(), workloadRepository.findClassIdsByTeacherUserId(userId));
+                case SUPERVISOR -> new AccessScopeResponse(userId, user.getRole().name(), null, List.of(), List.of());
             };
         }).subscribeOn(Schedulers.boundedElastic());
     }

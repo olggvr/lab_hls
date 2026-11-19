@@ -23,7 +23,7 @@ class UserApiIntegrationTest extends AbstractIntegrationTest {
                 "username", username,
                 "fullName", "Иван Иванов",
                 "email", username + "@test.local",
-                "role", "TEACHER"))
+                "role", "TEACHER", "password", PASSWORD))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", containsString("/api/users/")))
                 .andExpect(jsonPath("$.username").value(username))
@@ -35,10 +35,10 @@ class UserApiIntegrationTest extends AbstractIntegrationTest {
     void createUser_duplicateUsername_returns409() throws Exception {
         String username = unique("dup");
         Object body = map("username", username, "fullName", "A",
-                "email", username + "@test.local", "role", "STUDENT");
+                "email", username + "@test.local", "role", "STUDENT", "password", PASSWORD);
         postJson("/api/users", body).andExpect(status().isCreated());
         postJson("/api/users", map("username", username, "fullName", "A",
-                "email", unique("other") + "@test.local", "role", "STUDENT"))
+                "email", unique("other") + "@test.local", "role", "STUDENT", "password", PASSWORD))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409));
     }
@@ -47,9 +47,9 @@ class UserApiIntegrationTest extends AbstractIntegrationTest {
     void createUser_duplicateEmail_returns409() throws Exception {
         String email = unique("mail") + "@test.local";
         postJson("/api/users", map("username", unique("a"), "fullName", "A",
-                "email", email, "role", "STUDENT")).andExpect(status().isCreated());
+                "email", email, "role", "STUDENT", "password", PASSWORD)).andExpect(status().isCreated());
         postJson("/api/users", map("username", unique("b"), "fullName", "B",
-                "email", email, "role", "STUDENT")).andExpect(status().isConflict());
+                "email", email, "role", "STUDENT", "password", PASSWORD)).andExpect(status().isConflict());
     }
 
     @Test
@@ -59,7 +59,7 @@ class UserApiIntegrationTest extends AbstractIntegrationTest {
                 "fullName", "",
                 "email", "not-an-email",
                 "phone", "abc",
-                "role", "TEACHER"))
+                "role", "TEACHER", "password", PASSWORD))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.username").exists())
                 .andExpect(jsonPath("$.fieldErrors.fullName").exists())

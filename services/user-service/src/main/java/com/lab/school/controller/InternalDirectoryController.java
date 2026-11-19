@@ -1,5 +1,6 @@
 package com.lab.school.controller;
 
+import com.lab.school.integration.AccessScopeResponse;
 import com.lab.school.integration.AudienceResponse;
 import com.lab.school.integration.AssignmentReferenceRequest;
 import com.lab.school.integration.AssignmentReferenceResponse;
@@ -10,6 +11,7 @@ import com.lab.school.integration.GradeScopeResponse;
 import com.lab.school.integration.StudentReferenceRequest;
 import com.lab.school.integration.StudentReferenceResponse;
 import com.lab.school.service.ReactiveDirectoryService;
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 
+@Hidden
 @RestController
 @Validated
 @RequiredArgsConstructor
@@ -53,6 +56,11 @@ public class InternalDirectoryController {
     @GetMapping("/grade-audience/{studentId}")
     public Mono<GradeAudienceResponse> resolveGradeAudience(@PathVariable @Positive Long studentId) {
         return directoryService.resolveGradeAudience(studentId);
+    }
+
+    @GetMapping("/access-scope/{userId}")
+    public Mono<AccessScopeResponse> resolveAccessScope(@PathVariable @Positive Long userId) {
+        return directoryService.resolveAccessScope(userId);
     }
 
     @GetMapping("/grade-scope/{userId}")

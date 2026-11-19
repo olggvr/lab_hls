@@ -61,6 +61,10 @@ public class ParentStudentService {
         return repository.findByParentId(parentId).stream().map(link -> link.getStudent().getId()).toList();
     }
 
+    public List<ParentStudent> collectLinksOfParent(Long parentId) {
+        return repository.findByParentId(parentId);
+    }
+
     public List<ParentStudent> collectLinksOfStudents(Collection<Long> studentIds) {
         return repository.findByStudentIdIn(studentIds);
     }

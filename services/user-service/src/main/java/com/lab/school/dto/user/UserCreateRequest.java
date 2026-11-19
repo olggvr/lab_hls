@@ -22,6 +22,17 @@ public record UserCreateRequest(
         String phone,
 
         @NotNull
-        UserRole role
+        UserRole role,
+
+        @NotBlank
+        @Size(min = 8, max = 72, message = "длина пароля — от 8 до 72 символов")
+        @Pattern(regexp = PasswordPolicy.REGEX, message = PasswordPolicy.MESSAGE)
+        String password
 ) {
+    /** Пароль не попадает в логи. */
+    @Override
+    public String toString() {
+        return "UserCreateRequest[username=" + username + ", fullName=" + fullName + ", email=" + email
+                + ", phone=" + phone + ", role=" + role + ", password=***]";
+    }
 }

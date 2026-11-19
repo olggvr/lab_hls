@@ -1,5 +1,6 @@
 package com.lab.school.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.lab.school.entity.enums.UserRole;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -29,7 +30,8 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Пользователь системы. Аутентификации в ЛР1 нет, пароли не хранятся.
+ * Пользователь системы. Пароль хранится только как BCrypt-хеш и никогда не попадает в DTO:
+ * у поля нет геттера в ответах API, а сущность наружу не сериализуется (Entity != DTO).
  */
 @Entity
 @Table(name = "users")
@@ -68,6 +70,15 @@ public class User {
     @Column(name = "role", nullable = false, length = 32)
     private UserRole role;
 
+    /**
+     * BCrypt-хеш пароля. {@code @JsonIgnore} — защита на случай, если сущность когда-нибудь
+     * попадёт в сериализацию напрямую.
+     */
+    @JsonIgnore
+    @Size(max = 100)
+    @Column(name = "password_hash", length = 100)
+    private String passwordHash;
+
     @Setter(AccessLevel.NONE)
     @NotNull
     @PastOrPresent
@@ -94,5 +105,15 @@ public class User {
 
     public boolean hasRole(UserRole roleName) {
         return roles.stream().anyMatch(r -> r.getName() == roleName);
+    }
+
+    /**
+     * Все роли пользователя: основная + дополнительные (M:N users <-> roles).
+     */
+    public Set<UserRole> allRoles() {
+        Set<UserRole> all = new java.util.TreeSet<>();
+        all.add(role);
+        roles.forEach(r -> all.add(r.getName()));
+        return all;
     }
 }

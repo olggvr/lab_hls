@@ -1,225 +1,199 @@
-# School Platform — лабораторная работа №2
+# School Platform — лабораторная работа №3
 
-Микросервисная версия School Management System из ЛР1. Каждый бизнес-сервис владеет
-своей PostgreSQL БД, регистрируется в Eureka, получает конфигурацию из Config Server и
-доступен клиенту через API Gateway.
+Микросервисная School Management System (ЛР2) + **авторизация и ролевая модель** (ЛР3):
+Spring Security + JWT, RBAC (SUPERVISOR / TEACHER / STUDENT / PARENT), методы, логика которых
+зависит от текущего пользователя, хранение паролей только в BCrypt. Дополнительно по замечаниям
+преподавателя: файлы в S3 (MinIO), межсервисные изменения через Kafka, мгновенные уведомления (SSE)
+и обновление конфигурации через Kafka (Spring Cloud Bus).
 
-Подготовка к защите: [`LAB2_DEFENSE_THEORY.md`](LAB2_DEFENSE_THEORY.md).
+- Подготовка к защите ЛР3: [`LAB3_DEFENSE_THEORY.md`](LAB3_DEFENSE_THEORY.md)
+- Теория ЛР2: [`LAB2_DEFENSE_THEORY.md`](LAB2_DEFENSE_THEORY.md)
+- Сквозная демонстрация одной командой: [`scripts/lab3-demo.sh`](scripts/lab3-demo.sh)
 
 ## Архитектура
 
 ```text
-                                  +----------------+
-client :8080 -------------------> |  API Gateway   |
-                                  +-------+--------+
-                                          | lb://, Eureka
-                  +-----------------------+-----------------------+
-                  |                       |                       |
-          +-------v------+       +--------v-------+       +-------v-------+
-          | User Service | <---- | Assignment     | <---- | Grades        |
-          | JPA          | HTTP  | Service        | HTTP  | Service       |
-          | :8081        |       | Reactor/R2DBC  |       | Reactor/JPA   |
-          +-------+------+       | :8083          |       | :8084         |
-                  ^              +--------+-------+       +-------+-------+
-                  | HTTP                  |                       |
-          +-------+---------+             |                       | HTTP
-          | Message Service | <-----------+-----------------------+
-          | Reactor/R2DBC   |
-          | :8082           |
-          +-----------------+
-
-HTTP between reactive services: load-balanced WebClient + reactive Circuit Breaker
-Grades -> User: OpenFeign + Circuit Breaker
-Config Server :8888 <--- Git backend: config-repo/<service>/application.yml
-Eureka Server :8761 <--- registration and discovery
-PostgreSQL: user-db, assignment-db, grades-db, message-db
+                    POST /api/auth/login {username,password}
+client ──────────────────────────────────────────────┐
+  │  Authorization: Bearer <JWT>                     │
+  ▼                                                  ▼
+┌──────────────────────────────┐          ┌───────────────────┐  Feign + CB   ┌──────────────────┐
+│ API Gateway :8080            │─────────▶│ Auth Service :8085│──────────────▶│ User Service     │
+│ • JWT-фильтр (подпись, exp,  │          │ выпуск JWT (HS256)│ /internal/auth│ :8081 JPA        │
+│   iss, roles)                │          └───────────────────┘   /verify     │ users, BCrypt,   │
+│ • /internal/** → 403         │                                              │ RBAC-политики    │
+│ • X-User-* из токена         │──────────────────────────────────────────────▶ @PreAuthorize    │
+└──────┬───────────────────────┘                                              └───────┬──────────┘
+       │ lb:// (Eureka)                                     сервисный JWT (ROLE_SERVICE) ▲ /internal/**
+       ├──────────────▶ Assignment :8083 (Reactor + R2DBC) ─── WebClient + CB ──────────┤
+       ├──────────────▶ Grades     :8084 (Reactor + JPA)   ─── Feign + CB / WebClient ──┤
+       ├──────────────▶ Message    :8082 (Reactor + R2DBC) ─── WebClient + CB ──────────┘
+       │                    ▲  SSE /api/notifications/stream
+       └──────────────▶ File       :8086 ──────▶ MinIO (S3) :9000
+                          │
+   ┌──────────────────────┴─────────── Kafka: 3 брокера (KRaft), RF=3, min.insync=2 ─────────────┐
+   │ school.user.events        user → assignment, grades (синхронизация ФИО)                      │
+   │ school.assignment.events  assignment → message (уведомление классу о новом ДЗ)               │
+   │ school.grade.events       grades → message (уведомление ученику и родителям об оценке)       │
+   │ school.file.events        file → message (файл загружен)                                    │
+   │ school.notification.events message → все инстансы message (fan-out в SSE)                   │
+   │ springCloudBus            config-server → все сервисы (обновление конфигурации)              │
+   └───────────────────────────────────────────────────────────────────────────────────────────────┘
+Config Server :8888 (git config-repo) · Eureka :8761 · Kafka UI :8090 · MinIO console :9001
 ```
 
-| Модуль | Ответственность | Стек данных |
+| Модуль | Ответственность | Стек |
 |---|---|---|
-| `user-service` | пользователи, ученики, учителя, родители, классы, предметы и workload | Spring Data JPA + Liquibase |
-| `assignment-service` | CRUD домашних заданий, cursor/page pagination, сдача решений | Reactor/WebFlux + Spring Data R2DBC |
-| `grades-service` | выставление и просмотр оценок, запуск уведомления | Reactor/WebFlux + Spring Data JPA + Liquibase |
-| `message-service` | личные сообщения, рассылки, inbox, уведомления об оценках | Reactor/WebFlux + Spring Data R2DBC |
-| `api-gateway` | единая точка входа и единый Swagger UI | Spring Cloud Gateway |
-| `config-server` | внешняя Git-backed конфигурация | Spring Cloud Config |
-| `eureka-server` | service registry/discovery | Spring Cloud Netflix Eureka |
+| `libs/platform-common` | общий JWT (выпуск/проверка), роли, сервисные токены, контракты событий Kafka | Spring Security OAuth2 Resource Server, Nimbus JOSE, Spring Kafka |
+| `auth-service` | вход по логину/паролю, выпуск JWT, `/api/auth/me` | Spring MVC + Feign + Resilience4j |
+| `user-service` | пользователи (BCrypt), роли M:N, классы, учителя, ученики, родители, RBAC-политики | Spring MVC + JPA + Liquibase |
+| `assignment-service` | ДЗ и решения с фильтрацией по пользователю, события ДЗ | WebFlux + R2DBC |
+| `grades-service` | оценки (автор ДЗ), просмотр по роли, событие `grade.published` | WebFlux + JPA |
+| `message-service` | сообщения, рассылки, уведомления из Kafka, SSE | WebFlux + R2DBC |
+| `file-service` | загрузка/скачивание/удаление файлов, права по владельцу/роли | Spring MVC + AWS SDK v2 (S3/MinIO) |
+| `api-gateway` | единая точка входа, JWT-фильтр, Swagger UI | Spring Cloud Gateway + WebFlux Security |
+| `config-server` | конфигурация из git + рассылка обновлений по Kafka | Spring Cloud Config + Bus Kafka |
+| `eureka-server` | service discovery | Spring Cloud Netflix Eureka |
 
-### Соответствие заданию
+## Соответствие ТЗ ЛР3
 
-- `Assignment Service` — требуемый сервис на Reactor + R2DBC.
-- `Grades Service` — требуемый реактивный API на Reactor + Spring Data JPA. Блокирующие JPA-вызовы
-  вынесены на `Schedulers.boundedElastic()`.
-- Вызовы между реактивными сервисами выполняются неблокирующим load-balanced `WebClient` и
-  защищены reactive Spring Cloud Circuit Breaker + Resilience4j fallback.
-- Feign остаётся в цепочке `Grades Service → User Service`, поэтому требование ЛР2 по Feign
-  выполнено; блокирующий вызов изолирован на `boundedElastic`.
-- В `assignment-service` доступ к двум репозиториям разделён: `AssignmentService` работает только
-  с `AssignmentRepository`, `SubmissionService` — только с `SubmissionRepository`.
-- Реактивные контроллеры возвращают `Mono`/`Flux` напрямую; HTTP-статусы задаются аннотациями,
-  без `ResponseEntity`.
-- Все четыре бизнес-сервиса, Gateway и Config Server регистрируются в Eureka.
-- Config Server читает профили из Git-репозитория `config-repo/`.
-- Все внешние API и OpenAPI-описания агрегированы Gateway.
-- JaCoCo проверяет порог line coverage сервисного слоя `≥ 70%` на фазе `verify`.
+| Требование | Где реализовано |
+|---|---|
+| Spring Security + JWT в `Authorization: Bearer` | `auth-service` выпускает HS256-JWT; каждый сервис — OAuth2 Resource Server (`PlatformSecurityAutoConfiguration`, `JwtSupport`) |
+| JWT-фильтр в Gateway | `GatewaySecurityConfig` (проверка подписи/срока/issuer/ролей), `AuthenticatedUserHeadersFilter` |
+| Ролевая модель SUPERVISOR, TEACHER, STUDENT, PARENT | claim `roles` → authorities `ROLE_*`; `hasRole`/`hasAnyRole` в `@PreAuthorize` |
+| Логика зависит от текущего пользователя | `AccessPolicy` (`@access.*` в user-service), `AssignmentAccess`/`Visibility`, `ReactiveGradeService.resolveGrades`, `ReactiveMessageService` (отправитель/получатель из JWT) |
+| Учитель — только свои ученики и их родители | `@access.canViewStudent`, `canViewParentsOfStudent`, `canViewClassStudents`; оценки — только по своим ДЗ |
+| Ученик — только свои оценки/ДЗ | `Visibility.classes(...)`, `resolveSubmittingStudent`, grades по `uid` |
+| Родитель — только данные своих детей | `canViewStudent`, `canViewChildrenOfParent`, grades: `own.studentIds ⊇ target.studentIds` |
+| SUPERVISOR — полный доступ | `isSupervisor()` во всех политиках |
+| Пароль никогда не отдаётся | в `UserResponse` нет поля пароля, `passwordHash` с `@JsonIgnore`, `toString()` DTO маскирует пароль; тесты это проверяют |
+| Пароли только в хешированном виде | `BCryptPasswordEncoder(10)`; хеш не покидает user-service (проверка — `/internal/auth/verify`) |
+| Создание пользователей — только SUPERVISOR | `@PreAuthorize("hasRole('SUPERVISOR')")` на `POST /api/users`; первый админ — `SupervisorBootstrap` |
+| Swagger с указанием ролей | у каждого метода `description = "Доступ: ..."`, схема `bearerAuth` и кнопка Authorize |
+| Межсервисные вызовы | только `/internal/**` с сервисным JWT (`ROLE_SERVICE`), Gateway их не пропускает |
+
+Из ЛР2 сохранено и доработано: Eureka, Config Server, Gateway, Feign, Circuit Breaker (4xx больше
+не считаются отказом — `DownstreamRejectedException` в `ignoreExceptions`), Reactor + R2DBC
+(assignment, message), Reactor + JPA (grades).
+
+### Замечания преподавателя
+
+| Замечание | Решение |
+|---|---|
+| «Сохранять файлы в S3» | `file-service` → MinIO (S3 API, AWS SDK v2, path-style); владелец и имя — в metadata объекта |
+| «Сервисы должны узнавать об изменении через Kafka» | `school.user.events`: смена ФИО → assignment/grades обновляют свои копии; ДЗ/оценки/файлы → `message-service` |
+| «Notification сразу получал уведомления, а не запросом» | grades → Kafka вместо синхронного HTTP в message; клиент получает push по SSE `/api/notifications/stream` |
+| «Конфиги с Kafka должны подгружаться» | (1) настройки Kafka — в `config-repo/common`; (2) Spring Cloud Bus поверх Kafka: `POST :8888/actuator/busrefresh` → все сервисы перечитывают конфиг |
 
 ## Запуск
 
-Нужны Docker Compose и свободные порты `5432–5435`, `8080–8084`, `8761`, `8888`.
-Переопределить порты и параметры можно в `.env` по образцу `.env.example`.
+Нужны Docker Compose, свободные порты `5432–5435`, `8080–8086`, `8090`, `8761`, `8888`, `9000–9001`.
 
 ```bash
+cp .env.example .env
+# обязательно задайте JWT_SECRET (>= 32 байт) и S3_SECRET_KEY, например:
+#   JWT_SECRET=$(openssl rand -base64 48)
 docker compose up -d --build
-docker compose ps
+docker compose ps          # дождитесь healthy у всех сервисов
 ```
 
-После старта:
+- API Gateway: http://localhost:8080, Swagger UI: http://localhost:8080/swagger-ui
+- Eureka: http://localhost:8761 · Kafka UI: http://localhost:8090 · MinIO: http://localhost:9001
 
-- API Gateway: http://localhost:8080
-- единый Swagger UI: http://localhost:8080/swagger-ui
-- Eureka UI: http://localhost:8761
-- Config Server: http://localhost:8888/user-service/default
-- health: `http://localhost:<port>/actuator/health`
+### Демо-учётки (Liquibase context `demo`, пароль у всех `Passw0rd!`)
 
-Остановка без удаления данных:
+| Логин | Роль | userId | Кто это |
+|---|---|---|---|
+| `admin` | SUPERVISOR | 1 | администратор |
+| `ivanova` | TEACHER | 2 | математика, 7А и 7Б |
+| `petrov` | TEACHER | 3 | русский язык, 7А и 7Б |
+| `smirnov.a` | STUDENT | 4 | 7А (studentId 1) |
+| `kuznetsova.o` | STUDENT | 5 | 7А (studentId 2) |
+| `volkov.d` | STUDENT | 6 | 7Б (studentId 3) |
+| `smirnova.e` | PARENT | 7 | мать smirnov.a |
+| `kuznetsov.p` | PARENT | 8 | отец kuznetsova.o |
+
+Без демо-данных (`USER_LIQUIBASE_CONTEXTS=` пусто) первый администратор создаётся из
+`BOOTSTRAP_ADMIN_PASSWORD`.
+
+## Демонстрация
+
+Полный сценарий одной командой (нужны `curl` и `jq`):
 
 ```bash
-docker compose down
+./scripts/lab3-demo.sh
 ```
 
-Полный сброс четырёх БД:
+Вручную:
 
 ```bash
-docker compose down -v
+TOKEN=$(curl -s -X POST localhost:8080/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"ivanova","password":"Passw0rd!"}' | jq -r .accessToken)
+
+curl -i localhost:8080/api/users                                         # 401 — без токена
+curl -s localhost:8080/api/users/me -H "Authorization: Bearer $TOKEN" | jq # кто я
+curl -i -X POST localhost:8080/api/users -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{}'                             # 403 — не SUPERVISOR
+curl -s localhost:8080/api/students/1/parents -H "Authorization: Bearer $TOKEN" | jq  # свой ученик — ок
 ```
 
-## Демонстрация преподавателю
-
-Все бизнес-запросы ниже идут только через Gateway (`localhost:8080`). После первого запуска
-дайте Eureka около 30 секунд на первичное обновление registry.
-
-### 1. Инфраструктура, Eureka и Config Server
+Мгновенные уведомления: в одном терминале
 
 ```bash
-docker compose ps
-curl -s http://localhost:8888/assignment-service/default | jq '.name, .propertySources[].name'
-curl -s http://localhost:8888/grades-service/default | jq '.name, .propertySources[].name'
+PARENT=$(curl -s -X POST localhost:8080/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"smirnova.e","password":"Passw0rd!"}' | jq -r .accessToken)
+curl -N localhost:8080/api/notifications/stream -H "Authorization: Bearer $PARENT"
 ```
 
-В `docker compose ps` должны быть 11 healthy-контейнеров. В Eureka UI будут `USER-SERVICE`,
-`ASSIGNMENT-SERVICE`, `GRADES-SERVICE`, `MESSAGE-SERVICE`, `API-GATEWAY` и `CONFIG-SERVER` со статусом `UP`.
-Ответ Config Server должен содержать Git property sources из `config-repo`.
-
-### 2. Gateway и единый Swagger
+в другом — учитель ставит оценку, и событие сразу приходит в первый терминал:
 
 ```bash
-curl -s http://localhost:8080/api/users | jq
-curl -s http://localhost:8080/api/assignments | jq
-curl -s http://localhost:8080/docs/grades/v3/api-docs | jq '.info.title, .paths | keys'
+curl -s -X POST localhost:8080/api/assignments/1/grade -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"studentId":1,"grade":5}' | jq
 ```
 
-Откройте http://localhost:8080/swagger-ui и переключите выпадающий список между четырьмя
-микросервисами.
-
-### 3. Reactor + R2DBC и reactive WebClient: Assignment Service
-
-Создайте ДЗ. Assignment Service через load-balanced WebClient проверит у User Service, что учитель ведёт
-указанный предмет в классе, и сохранит запись через R2DBC:
+### Обновление конфигурации через Kafka (Spring Cloud Bus)
 
 ```bash
-curl -s -X POST http://localhost:8080/api/assignments \
-  -H 'Content-Type: application/json' \
-  -d '{"teacherId":1,"classId":1,"subjectId":1,"title":"Демо ЛР2","description":"WebClient + Reactor + R2DBC","dueDate":"2027-01-31"}' | jq
-
-curl -s 'http://localhost:8080/api/assignments?size=2' | jq
-curl -si 'http://localhost:8080/api/assignments/page?page=0&size=2'
+CONFIG_SERVER_PROFILE=native docker compose up -d config-server   # конфиги читаются с хоста
+# в config-repo/grades-service/application.yml: app.notifications.enabled: false
+curl -X POST localhost:8888/actuator/busrefresh                     # событие уходит в топик springCloudBus
+docker compose logs grades-service | grep "Keys refreshed"   # [app.notifications.enabled] — без рестарта
 ```
 
-В первом ответе будет `201`, cursor endpoint вернёт `nextCursor/hasNext`, а page endpoint —
-заголовок `X-Total-Count`.
-
-### 4. Reactor + JPA и цепочка межсервисных вызовов: Grades Service
-
-В demo-данных есть решение ученика `studentId=1` по заданию `assignmentId=1`:
-
-```bash
-curl -s -X POST http://localhost:8080/api/assignments/1/grade \
-  -H 'Content-Type: application/json' \
-  -d '{"studentId":1,"grade":5}' | jq
-
-curl -s http://localhost:8080/api/users/4/grades | jq
-curl -s 'http://localhost:8080/api/messages/inbox?userId=7' | jq
-```
-
-Grades Service реактивно получит решение из Assignment Service, через Feign запросит аудиторию
-у User Service, сохранит оценку через JPA и реактивно вызовет Message Service. В ответе будут `notificationId` и
-`notifiedRecipients: 2`, а в inbox родителя — `GRADE_NOTIFICATION`.
-
-### 5. Circuit Breaker и fallback
-
-Остановите User Service и создайте серию reactive WebClient-вызовов из Message Service:
+### Circuit Breaker (ЛР2) с токеном
 
 ```bash
 docker compose stop user-service
-
-for i in {1..12}; do
-  curl -s -o /dev/null -w "attempt $i: HTTP %{http_code}\n" \
-    -X POST http://localhost:8080/api/messages \
-    -H 'Content-Type: application/json' \
-    -d '{"senderId":2,"recipientIds":[4],"subject":"CB demo","body":"User Service unavailable"}'
-done
-
-curl -s http://localhost:8082/actuator/circuitbreakers | jq
-```
-
-Вместо неконтролируемой ошибки fallback вернёт `503`, а после пяти неудач breaker перейдёт в
-`OPEN`. Затем верните сервис, дождитесь Eureka и повторите вызовы:
-
-```bash
+for i in {1..6}; do curl -s -o /dev/null -w "HTTP %{http_code}\n" -X POST localhost:8080/api/messages \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"recipientIds":[4],"subject":"CB","body":"demo"}'; done            # 503 (fallback)
+docker compose exec message-service wget -qO- localhost:8082/actuator/circuitbreakers   # OPEN
 docker compose start user-service
-sleep 35
-
-for i in {1..3}; do
-  curl -s -o /dev/null -w "recovery $i: HTTP %{http_code}\n" \
-    -X POST http://localhost:8080/api/messages \
-    -H 'Content-Type: application/json' \
-    -d '{"senderId":2,"recipientIds":[4],"subject":"CB recovery","body":"User Service available"}'
-done
 ```
 
-После half-open проб breaker вернётся в `CLOSED`.
-
-## Сборка, тесты и покрытие
-
-Проект собирается на Java 21. Интеграционные тесты используют реальный PostgreSQL через
-Testcontainers. Фаза `verify` также строит JaCoCo-отчёты и проваливает сборку при покрытии
-сервисного слоя ниже 70%.
+## Сборка и тесты
 
 ```bash
 mvn clean verify
 ```
 
-Отчёт каждого сервиса: `services/<service>/target/site/jacoco/index.html`.
+Java 21, интеграционные тесты — Testcontainers (нужен запущенный Docker), JaCoCo ≥ 70% по сервисному слою.
+Новые тесты ЛР3:
 
-Maven Toolchains автоматически находит установленный JDK 21 и использует его для
-компиляции и Surefire, даже если сам Maven запущен на более новой Java. Если JDK 21 не
-установлен, сборка завершится понятной ошибкой в фазе `validate`.
+- `TokenIssuerTest` — подпись, срок, issuer, чужой ключ, сервисный токен;
+- `user-service/SecurityIntegrationTest` — 401/403, BCrypt, пароль не возвращается, только SUPERVISOR создаёт
+  пользователей, учитель/родитель/ученик видят только своё, `/internal/**` только для `ROLE_SERVICE`;
+- `AuthApiIntegrationTest` — вход, 401 при неверном пароле, `/api/auth/me`;
+- `GatewaySecurityTest` — 401 без токена и с поддельным токеном, `/internal/**` закрыт;
+- `AssignmentServicesIntegrationTest`, `ReactiveGradeServiceIntegrationTest`,
+  `ReactiveMessageServiceIntegrationTest` — видимость данных по ролям;
+- `FileStorageServiceTest` — S3-метаданные, права, события.
 
-Интеграционные тесты используют Testcontainers, поэтому перед их запуском Docker Desktop
-должен быть запущен. Доступность Docker можно проверить командой `docker info`.
+## Конфигурация
 
-> Для запуска JUnit напрямую из IntelliJ IDEA также выберите JDK 21 в `Project Structure →
-> Project SDK`; для Maven Runner выберите `Project SDK`. Docker-сборка зафиксирована на
-> Eclipse Temurin 21.
-
-## Центральная конфигурация
-
-Конфигурация разложена по каталогам, как отдельные приложения Config Server:
-
-- `config-repo/common/application.yml` — общие Eureka, Feign timeout и Resilience4j настройки;
-- `config-repo/<service>/application.yml` — отдельный профиль каждого бизнес-сервиса;
-- `config-repo/api-gateway/application.yml` — маршруты Gateway и агрегация OpenAPI.
-
-Config Server упаковывает этот каталог как изолированный Git-репозиторий и ищет
-конфигурацию в нём по шаблону `common,{application}`, поэтому запрос
-`/assignment-service/default` объединяет общий и сервисный файлы.
+- `config-repo/common/application.yml` — Eureka, Kafka (acks=all, idempotence), Spring Cloud Bus, JWT, Resilience4j;
+- `config-repo/<service>/application.yml` — настройки сервиса;
+- секреты (`JWT_SECRET`, `S3_SECRET_KEY`, пароли БД) — только в `.env`, в git их нет:
+  config-repo содержит плейсхолдеры `${JWT_SECRET}`, значение подставляет сам сервис.

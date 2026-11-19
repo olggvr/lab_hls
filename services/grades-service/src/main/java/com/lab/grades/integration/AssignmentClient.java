@@ -1,5 +1,6 @@
 package com.lab.grades.integration;
 
+import com.lab.common.web.RemoteErrors;
 import com.lab.grades.exception.DownstreamUnavailableException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cloud.client.circuitbreaker.ReactiveCircuitBreaker;
@@ -22,8 +23,9 @@ public class AssignmentClient {
         Mono<GradingContextResponse> call = webClient.get()
                 .uri("/{assignmentId}/submissions/by-student/{studentId}", assignmentId, studentId)
                 .retrieve()
+                .onStatus(RemoteErrors.clientError(), RemoteErrors.rejected())
                 .bodyToMono(GradingContextResponse.class);
-        return circuitBreaker.run(call, failure -> Mono.error(
-                new DownstreamUnavailableException("Assignment Service временно недоступен")));
+        return circuitBreaker.run(call, RemoteErrors.fallback(
+                failure -> new DownstreamUnavailableException("Assignment Service временно недоступен")));
     }
 }

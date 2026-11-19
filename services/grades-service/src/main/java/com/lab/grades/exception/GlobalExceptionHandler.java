@@ -3,7 +3,10 @@ package com.lab.grades.exception;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.context.MessageSourceResolvable;
+import com.lab.common.web.DownstreamRejectedException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.support.WebExchangeBindException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -19,6 +22,18 @@ import reactor.core.publisher.Mono;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(AccessDeniedException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    Mono<ApiError> forbidden(AccessDeniedException ex, ServerWebExchange exchange) {
+        return error(HttpStatus.FORBIDDEN, ex.getMessage(), exchange, Map.of());
+    }
+
+    @ExceptionHandler(DownstreamRejectedException.class)
+    Mono<ResponseEntity<ApiError>> rejected(DownstreamRejectedException ex, ServerWebExchange exchange) {
+        HttpStatus status = HttpStatus.resolve(ex.status()) == null ? HttpStatus.BAD_REQUEST : HttpStatus.valueOf(ex.status());
+        return error(status, ex.getMessage(), exchange, Map.of()).map(body -> ResponseEntity.status(status).body(body));
+    }
+
     @ExceptionHandler(DownstreamUnavailableException.class)
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     Mono<ApiError> unavailable(DownstreamUnavailableException ex, ServerWebExchange exchange) {

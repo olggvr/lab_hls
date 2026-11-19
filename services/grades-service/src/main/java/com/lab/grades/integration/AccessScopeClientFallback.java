@@ -4,9 +4,9 @@ import com.lab.grades.exception.DownstreamUnavailableException;
 import org.springframework.stereotype.Component;
 
 @Component
-public class GradeScopeClientFallback implements GradeScopeClient {
+public class AccessScopeClientFallback implements AccessScopeClient {
     @Override
-    public GradeScopeResponse gradeScope(Long userId) {
+    public AccessScopeResponse accessScope(Long userId) {
         throw new DownstreamUnavailableException("User Service временно недоступен");
     }
 }

@@ -1,5 +1,7 @@
 package com.lab.grades.integration;
 
+import com.lab.common.web.DownstreamRejectedException;
+import com.lab.grades.exception.DownstreamUnavailableException;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.client.circuitbreaker.ReactiveCircuitBreaker;
 import org.springframework.http.HttpHeaders;
@@ -12,7 +14,6 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
-import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -42,18 +43,31 @@ class ReactiveClientsTest {
     }
 
     @Test
-    void messageClientReturnsNonBlockingFallback() {
-        MessageClient client = new ReactiveMessageClient(
+    void assignmentClientKeeps4xxAsRejectionNotAsOutage() {
+        AssignmentClient client = new AssignmentClient(WebClient.builder().exchangeFunction(actual ->
+                Mono.just(ClientResponse.create(HttpStatus.NOT_FOUND)
+                        .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .body("{\"status\":404,\"message\":\"Решение не найдено\"}")
+                        .build())), passThroughCircuitBreaker());
+
+        StepVerifier.create(client.gradingContext(1L, 2L))
+                .expectErrorSatisfies(error -> {
+                    assertThat(error).isInstanceOf(DownstreamRejectedException.class);
+                    assertThat(((DownstreamRejectedException) error).status()).isEqualTo(404);
+                    assertThat(error).hasMessage("Решение не найдено");
+                })
+                .verify();
+    }
+
+    @Test
+    void assignmentClientMapsOutageToServiceUnavailable() {
+        AssignmentClient client = new AssignmentClient(
                 WebClient.builder().exchangeFunction(request -> Mono.error(new IllegalStateException("offline"))),
                 passThroughCircuitBreaker());
 
-        StepVerifier.create(client.sendGradeNotification(new GradeNotificationRequest(
-                        1L, "Teacher", "Grade", "Body", List.of(2L))))
-                .assertNext(response -> {
-                    assertThat(response.delivered()).isFalse();
-                    assertThat(response.recipientsCount()).isZero();
-                })
-                .verifyComplete();
+        StepVerifier.create(client.gradingContext(1L, 2L))
+                .expectError(DownstreamUnavailableException.class)
+                .verify();
     }
 
     private static ClientResponse json(String body) {

@@ -37,6 +37,18 @@ public class GradePersistenceService {
     }
 
     @Transactional(readOnly = true)
+    public List<GradeEntity> findForStudentsOfTeacher(List<Long> studentIds, Long teacherId) {
+        return studentIds.isEmpty() || teacherId == null
+                ? List.of()
+                : gradeRepository.findByStudentIdInAndTeacherIdOrderByGradedAtDesc(studentIds, teacherId);
+    }
+
+    @Transactional
+    public int renameStudent(Long studentId, String name) {
+        return gradeRepository.renameStudent(studentId, name);
+    }
+
+    @Transactional(readOnly = true)
     public List<GradeEntity> findForScope(GradeScopeResponse scope) {
         return switch (scope.role()) {
             case "STUDENT", "PARENT" -> scope.studentIds().isEmpty()

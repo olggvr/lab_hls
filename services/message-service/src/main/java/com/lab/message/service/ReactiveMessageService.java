@@ -17,7 +17,11 @@ import com.lab.message.integration.DirectAudienceRequest;
 import com.lab.message.repository.MessageRepository;
 import com.lab.message.repository.RecipientRepository;
 import com.lab.message.validation.DomainValidator;
+import com.lab.common.security.AuthenticatedUser;
+import com.lab.common.security.Roles;
+import com.lab.message.notification.NotificationAnnouncer;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.reactive.TransactionalOperator;
@@ -35,29 +39,43 @@ public class ReactiveMessageService {
     private final UserClient userClient;
     private final TransactionalOperator transactionalOperator;
     private final DomainValidator domainValidator;
+    private final NotificationAnnouncer notifications;
 
-    public Mono<MessageResponse> sendDirect(DirectMessageRequest request) {
-        return userClient.resolveDirect(new DirectAudienceRequest(request.senderId(), request.recipientIds()))
+    /** Личное сообщение. Отправитель — всегда текущий пользователь из JWT. */
+    public Mono<MessageResponse> sendDirect(DirectMessageRequest request, AuthenticatedUser actor) {
+        return userClient.resolveDirect(new DirectAudienceRequest(actor.requireId(), request.recipientIds()))
                 .flatMap(audience -> saveMessage(audience, request.subject(), request.body(), MessageType.DIRECT));
     }
 
-    public Mono<MessageResponse> broadcast(BroadcastRequest request) {
+    /** Массовая рассылка по классу/параллели/школе: TEACHER или SUPERVISOR (проверяется и в user-service). */
+    public Mono<MessageResponse> broadcast(BroadcastRequest request, AuthenticatedUser actor) {
+        if (!actor.hasAnyRole(Roles.TEACHER, Roles.SUPERVISOR)) {
+            return Mono.error(new AccessDeniedException("Массовую рассылку может делать только учитель или администратор"));
+        }
         BroadcastAudienceRequest audienceRequest = new BroadcastAudienceRequest(
-                request.senderId(), request.scope(), request.classId(), request.year(), request.audience());
+                actor.requireId(), request.scope(), request.classId(), request.year(), request.audience());
         return userClient.resolveBroadcast(audienceRequest)
                 .flatMap(audience -> saveMessage(audience, request.subject(), request.body(), MessageType.BROADCAST));
     }
 
     public Mono<NotificationResponse> notifyGrade(GradeNotificationRequest request) {
+        return notify(request, MessageType.GRADE_NOTIFICATION);
+    }
+
+    /** Системное уведомление (из события Kafka) — без проверки прав: отправитель уже проверен сервисом-источником. */
+    public Mono<NotificationResponse> notify(GradeNotificationRequest request, MessageType type) {
         AudienceResponse audience = new AudienceResponse(
                 request.senderId(), request.senderName(), request.recipientIds());
-        return saveMessage(audience, request.subject(), request.body(), MessageType.GRADE_NOTIFICATION)
+        return saveMessage(audience, request.subject(), request.body(), type)
                 .map(message -> new NotificationResponse(message.id(), message.recipientsCount(), true));
     }
 
-    public Mono<MessageResponse> getMessage(Long id) {
-        return requireMessage(id).flatMap(message -> recipientRepository.findByMessageId(id).count()
-                .map(count -> toResponse(message, count.intValue())));
+    /** Сообщение видят отправитель, получатели и SUPERVISOR. */
+    public Mono<MessageResponse> getMessage(Long id, AuthenticatedUser actor) {
+        return requireMessage(id)
+                .flatMap(message -> requireParticipant(message, actor))
+                .flatMap(message -> recipientRepository.findByMessageId(id).count()
+                        .map(count -> toResponse(message, count.intValue())));
     }
 
     public Flux<InboxItemResponse> listInbox(Long userId, int page, int size) {
@@ -80,9 +98,13 @@ public class ReactiveMessageService {
                 .flatMap(recipient -> requireMessage(messageId).map(message -> toInbox(message, recipient)));
     }
 
+    /** Удалить сообщение целиком: отправитель или SUPERVISOR. */
     @Transactional
-    public Mono<Void> deleteMessage(Long id) {
+    public Mono<Void> deleteMessage(Long id, AuthenticatedUser actor) {
         return requireMessage(id)
+                .flatMap(message -> actor.isSupervisor() || message.senderId().equals(actor.id())
+                        ? Mono.just(message)
+                        : Mono.<MessageEntity>error(new AccessDeniedException("Удалить сообщение может только отправитель")))
                 .flatMap(message -> recipientRepository.deleteByMessageId(id)
                         .then(messageRepository.delete(message)));
     }
@@ -98,7 +120,18 @@ public class ReactiveMessageService {
                                 recipientIds.stream().map(id -> validatedRecipient(saved.id(), id)).toList())
                         .count()
                         .map(count -> toResponse(saved, count.intValue())))
-                .as(transactionalOperator::transactional);
+                .as(transactionalOperator::transactional)
+                // после коммита: мгновенная доставка онлайн-получателям (Kafka -> SSE)
+                .flatMap(response -> notifications.announce(response, recipientIds).thenReturn(response));
+    }
+
+    private Mono<MessageEntity> requireParticipant(MessageEntity message, AuthenticatedUser actor) {
+        if (actor.isSupervisor() || message.senderId().equals(actor.id())) {
+            return Mono.just(message);
+        }
+        return recipientRepository.findByMessageIdAndUserId(message.id(), actor.requireId())
+                .map(recipient -> message)
+                .switchIfEmpty(Mono.error(new AccessDeniedException("Сообщение доступно только отправителю и получателям")));
     }
 
     private RecipientEntity validatedRecipient(Long messageId, Long userId) {

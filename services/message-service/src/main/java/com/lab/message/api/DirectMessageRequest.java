@@ -9,7 +9,6 @@ import jakarta.validation.constraints.Size;
 import java.util.Set;
 
 public record DirectMessageRequest(
-        @NotNull @Positive Long senderId,
         @NotEmpty @Size(max = 100) Set<@NotNull @Positive Long> recipientIds,
         @NotBlank @Size(max = 200) String subject,
         @NotBlank @Size(max = 10000) String body

@@ -22,3 +22,15 @@ CREATE TABLE IF NOT EXISTS message_recipients
 );
 
 CREATE INDEX IF NOT EXISTS idx_message_recipients_user ON message_recipients (user_id);
+
+-- ЛР3: уведомления из Kafka (новое ДЗ, загруженный файл) — новые типы сообщений
+ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_type_check;
+ALTER TABLE messages ADD CONSTRAINT messages_type_check
+    CHECK (type IN ('DIRECT', 'BROADCAST', 'GRADE_NOTIFICATION', 'ASSIGNMENT_NOTIFICATION', 'FILE_NOTIFICATION'));
+
+-- ЛР3: идемпотентность Kafka-консьюмера (at-least-once): одно событие -> одно уведомление
+CREATE TABLE IF NOT EXISTS processed_events
+(
+    event_id     VARCHAR(64) PRIMARY KEY,
+    processed_at TIMESTAMP   NOT NULL
+);

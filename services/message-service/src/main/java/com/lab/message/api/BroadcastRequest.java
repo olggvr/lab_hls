@@ -8,7 +8,6 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 public record BroadcastRequest(
-        @NotNull @Positive Long senderId,
         @NotNull BroadcastScope scope,
         @Positive Long classId,
         @Min(1) @Max(11) Integer year,

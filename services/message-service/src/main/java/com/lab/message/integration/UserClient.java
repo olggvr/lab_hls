@@ -1,5 +1,6 @@
 package com.lab.message.integration;
 
+import com.lab.common.web.RemoteErrors;
 import com.lab.message.exception.DownstreamUnavailableException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cloud.client.circuitbreaker.ReactiveCircuitBreaker;
@@ -20,16 +21,18 @@ public class UserClient {
 
     public Mono<AudienceResponse> resolveDirect(DirectAudienceRequest request) {
         return execute(webClient.post().uri("/direct").bodyValue(request).retrieve()
+                .onStatus(RemoteErrors.clientError(), RemoteErrors.rejected())
                 .bodyToMono(AudienceResponse.class));
     }
 
     public Mono<AudienceResponse> resolveBroadcast(BroadcastAudienceRequest request) {
         return execute(webClient.post().uri("/broadcast").bodyValue(request).retrieve()
+                .onStatus(RemoteErrors.clientError(), RemoteErrors.rejected())
                 .bodyToMono(AudienceResponse.class));
     }
 
     private <T> Mono<T> execute(Mono<T> call) {
-        return circuitBreaker.run(call, failure -> Mono.error(
-                new DownstreamUnavailableException("User Service временно недоступен")));
+        return circuitBreaker.run(call, RemoteErrors.fallback(
+                failure -> new DownstreamUnavailableException("User Service временно недоступен")));
     }
 }

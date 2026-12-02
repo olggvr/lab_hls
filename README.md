@@ -7,6 +7,7 @@ Spring Security + JWT, RBAC (SUPERVISOR / TEACHER / STUDENT / PARENT), мето�
 и обновление конфигурации через Kafka (Spring Cloud Bus).
 
 - Подготовка к защите ЛР3: [`LAB3_DEFENSE_THEORY.md`](LAB3_DEFENSE_THEORY.md)
+- Запуск, Swagger и сценарий показа: [`LAB3_RUN_AND_DEMO.md`](LAB3_RUN_AND_DEMO.md)
 - Теория ЛР2: [`LAB2_DEFENSE_THEORY.md`](LAB2_DEFENSE_THEORY.md)
 - Сквозная демонстрация одной командой: [`scripts/lab3-demo.sh`](scripts/lab3-demo.sh)
 

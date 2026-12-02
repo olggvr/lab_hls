@@ -1,12 +1,13 @@
 package com.lab.school.dto.user;
 
 /**
- * Минимальные требования к паролю: латинская буква и цифра. Длина 8..72 —
- * верхняя граница из-за ограничения BCrypt (учитываются только первые 72 байта).
+ * Минимальные требования к паролю: латинская буква, цифра и только печатные ASCII-символы.
+ * ASCII гарантирует, что ограничение DTO в 72 символа одновременно соблюдает
+ * ограничение BCrypt в 72 байта и не допускает обрезания пароля.
  */
 public final class PasswordPolicy {
-    public static final String REGEX = "^(?=.*[A-Za-z])(?=.*\\d).+$";
-    public static final String MESSAGE = "пароль должен содержать хотя бы одну латинскую букву и одну цифру";
+    public static final String REGEX = "^(?=.*[A-Za-z])(?=.*\\d)[\\x20-\\x7E]+$";
+    public static final String MESSAGE = "пароль должен содержать латинскую букву, цифру и только печатные ASCII-символы";
 
     private PasswordPolicy() {
     }

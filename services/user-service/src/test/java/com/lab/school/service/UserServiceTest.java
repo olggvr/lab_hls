@@ -1,6 +1,7 @@
 package com.lab.school.service;
 
 import com.lab.school.dto.user.PasswordChangeRequest;
+import com.lab.school.dto.user.PasswordPolicy;
 import com.lab.school.dto.user.UserCreateRequest;
 import com.lab.school.event.UserChangedDomainEvent;
 import com.lab.school.exception.BusinessException;
@@ -95,6 +96,15 @@ class UserServiceTest {
 
         userService.changePassword(5L, new PasswordChangeRequest("OldPass123", "NewPass123"));
         assertThat(passwordEncoder.matches("NewPass123", user.getPasswordHash())).isTrue();
+    }
+
+    @Test
+    void passwordPolicy_rejectsMultibytePasswordThatCouldExceedBcryptLimit() {
+        String multibyte = "Password1" + "я".repeat(32);
+
+        assertThat(multibyte).hasSize(41);
+        assertThat(multibyte.getBytes(java.nio.charset.StandardCharsets.UTF_8)).hasSize(73);
+        assertThat(multibyte).doesNotMatch(PasswordPolicy.REGEX);
     }
 
     @Test

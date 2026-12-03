@@ -112,9 +112,11 @@
   `POST /actuator/busrefresh` на config-server → `RefreshRemoteApplicationEvent` в топик `springCloudBus` →
   каждый сервис перечитывает конфигурацию (пример — `app.notifications.enabled` в grades-service).
 
-## 8. S3 (MinIO)
+## 8. S3 (Silo, MinIO-совместимый API)
 
 - `file-service` использует AWS SDK v2 с path-style адресацией — тот же код работает с настоящим Amazon S3.
+- В Compose запущен поддерживаемый fork Silo: upstream MinIO удалил публичные образы в 2026 году,
+  при этом Silo сохраняет S3/Admin API, `MINIO_*`, web-консоль и формат данных.
 - Ключ объекта — UUID; владелец, имя файла и дата — в user metadata объекта (отдельная БД не нужна).
 - Проверки: размер ≤ 10 МБ, белый список MIME, имя очищается от пути (`../`), невалидный id → 404 без запроса в S3.
 - Права: загрузка — любой аутентифицированный; скачивание — владелец, TEACHER, SUPERVISOR; удаление — владелец/SUPERVISOR.

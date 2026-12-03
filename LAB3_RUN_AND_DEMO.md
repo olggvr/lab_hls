@@ -88,10 +88,14 @@ docker compose up -d --build
 | Eureka | http://localhost:8761 | Зарегистрированные микросервисы |
 | Config Server | http://localhost:8888 | Централизованная конфигурация |
 | Kafka UI | http://localhost:8090 | Брокеры, топики, сообщения и consumer groups |
-| MinIO Console | http://localhost:9001 | Файлы в S3-совместимом хранилище |
+| S3 Console (Silo) | http://localhost:9001 | Файлы в S3/MinIO-совместимом хранилище |
 
-В MinIO нужно войти значениями `S3_ACCESS_KEY` и `S3_SECRET_KEY` из `.env`. Бакет по
+В Silo Console нужно войти значениями `S3_ACCESS_KEY` и `S3_SECRET_KEY` из `.env`. Бакет по
 умолчанию называется `school-files`.
+
+Compose использует поддерживаемый fork Silo, поскольку публичный Docker-образ upstream MinIO
+был удалён в 2026 году. Для приложения это прозрачно: сохранены S3 API, переменные `MINIO_*`,
+web-консоль и формат данных MinIO.
 
 Прямые порты сервисов (`8081-8086`) опубликованы для диагностики. На защите REST API лучше
 вызывать только через `:8080`: так одновременно демонстрируются Gateway, Eureka-маршрутизация
@@ -254,7 +258,7 @@ user-service, после чего выпускает подписанный HS25
 учитель не является автором этого задания. После успешной оценки `grades-service` публикует
 `grade.published`, а не вызывает notification по HTTP.
 
-### Шаг 7. Показать S3/MinIO
+### Шаг 7. Показать S3 (Silo/MinIO API)
 
 Войти как `smirnov.a`, выбрать `File Service`, вызвать `POST /api/files`, нажать
 **Try it out**, выбрать небольшой `.txt`-файл и выполнить запрос. Сохранить `id` из ответа.

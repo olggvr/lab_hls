@@ -3,7 +3,7 @@
 Микросервисная School Management System (ЛР2) + **авторизация и ролевая модель** (ЛР3):
 Spring Security + JWT, RBAC (SUPERVISOR / TEACHER / STUDENT / PARENT), методы, логика которых
 зависит от текущего пользователя, хранение паролей только в BCrypt. Дополнительно по замечаниям
-преподавателя: файлы в S3 (MinIO), межсервисные изменения через Kafka, мгновенные уведомления (SSE)
+преподавателя: файлы в S3 (Silo, MinIO-совместимый API), межсервисные изменения через Kafka, мгновенные уведомления (SSE)
 и обновление конфигурации через Kafka (Spring Cloud Bus).
 
 - Подготовка к защите ЛР3: [`LAB3_DEFENSE_THEORY.md`](LAB3_DEFENSE_THEORY.md)
@@ -30,7 +30,7 @@ client ────────────────────────�
        ├──────────────▶ Grades     :8084 (Reactor + JPA)   ─── Feign + CB / WebClient ──┤
        ├──────────────▶ Message    :8082 (Reactor + R2DBC) ─── WebClient + CB ──────────┘
        │                    ▲  SSE /api/notifications/stream
-       └──────────────▶ File       :8086 ──────▶ MinIO (S3) :9000
+       └──────────────▶ File       :8086 ──────▶ Silo (S3/MinIO API) :9000
                           │
    ┌──────────────────────┴─────────── Kafka: 3 брокера (KRaft), RF=3, min.insync=2 ─────────────┐
    │ school.user.events        user → assignment, grades (синхронизация ФИО)                      │
@@ -40,7 +40,7 @@ client ────────────────────────�
    │ school.notification.events message → все инстансы message (fan-out в SSE)                   │
    │ springCloudBus            config-server → все сервисы (обновление конфигурации)              │
    └───────────────────────────────────────────────────────────────────────────────────────────────┘
-Config Server :8888 (git config-repo) · Eureka :8761 · Kafka UI :8090 · MinIO console :9001
+Config Server :8888 (git config-repo) · Eureka :8761 · Kafka UI :8090 · S3 console :9001
 ```
 
 | Модуль | Ответственность | Стек |
@@ -82,7 +82,7 @@ Config Server :8888 (git config-repo) · Eureka :8761 · Kafka UI :8090 · MinIO
 
 | Замечание | Решение |
 |---|---|
-| «Сохранять файлы в S3» | `file-service` → MinIO (S3 API, AWS SDK v2, path-style); владелец и имя — в metadata объекта |
+| «Сохранять файлы в S3» | `file-service` → Silo (S3/MinIO API, AWS SDK v2, path-style); владелец и имя — в metadata объекта |
 | «Сервисы должны узнавать об изменении через Kafka» | `school.user.events`: смена ФИО → assignment/grades обновляют свои копии; ДЗ/оценки/файлы → `message-service` |
 | «Notification сразу получал уведомления, а не запросом» | grades → Kafka вместо синхронного HTTP в message; клиент получает push по SSE `/api/notifications/stream` |
 | «Конфиги с Kafka должны подгружаться» | (1) настройки Kafka — в `config-repo/common`; (2) Spring Cloud Bus поверх Kafka: `POST :8888/actuator/busrefresh` → все сервисы перечитывают конфиг |

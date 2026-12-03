@@ -7,7 +7,6 @@ import com.lab.school.dto.user.UserUpdateRequest;
 import com.lab.school.entity.Role;
 import com.lab.school.entity.User;
 import com.lab.school.entity.enums.UserRole;
-import com.lab.school.event.UserChangedDomainEvent;
 import com.lab.school.exception.BusinessException;
 import com.lab.school.exception.ConflictException;
 import com.lab.school.exception.NotFoundException;
@@ -15,7 +14,6 @@ import com.lab.school.mapper.UserMapper;
 import com.lab.school.repository.RoleRepository;
 import com.lab.school.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -30,9 +28,7 @@ import java.util.stream.Collectors;
  * Модуль пользователей. Единственный владелец users и roles: остальные модули
  * получают пользователя через {@link #requireUser(Long)}, а не через UserRepository.
  * <p>
- * Пароль принимается только при создании/смене и сразу хешируется BCrypt. Об изменениях
- * пользователей остальные сервисы узнают из Kafka ({@link UserChangedDomainEvent} публикуется
- * после коммита транзакции).
+ * Пароль принимается только при создании/смене и сразу хешируется BCrypt.
  */
 @Service
 @RequiredArgsConstructor
@@ -43,7 +39,6 @@ public class UserService {
     private final RoleRepository roleRepository;
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
-    private final ApplicationEventPublisher events;
 
     public Page<UserResponse> listUsers(int page, int size) {
         return userRepository.findAll(PageRequests.byId(page, size)).map(userMapper::toResponse);
@@ -69,9 +64,7 @@ public class UserService {
         user.setRole(request.role());
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.getRoles().add(requireRoleEntity(request.role()));
-        User saved = userRepository.save(user);
-        events.publishEvent(UserChangedDomainEvent.of(UserChangedDomainEvent.Type.CREATED, saved));
-        return userMapper.toResponse(saved);
+        return userMapper.toResponse(userRepository.save(user));
     }
 
     @Transactional
@@ -83,18 +76,13 @@ public class UserService {
         user.setFullName(request.fullName());
         user.setEmail(request.email());
         user.setPhone(request.phone());
-        User saved = userRepository.saveAndFlush(user);
-        events.publishEvent(UserChangedDomainEvent.of(UserChangedDomainEvent.Type.UPDATED, saved));
-        return userMapper.toResponse(saved);
+        return userMapper.toResponse(userRepository.saveAndFlush(user));
     }
 
     @Transactional
     public void deleteUser(Long id) {
-        User user = requireUser(id);
-        UserChangedDomainEvent event = UserChangedDomainEvent.of(UserChangedDomainEvent.Type.DELETED, user);
-        userRepository.delete(user);
+        userRepository.delete(requireUser(id));
         userRepository.flush();
-        events.publishEvent(event);
     }
 
     /**
@@ -124,7 +112,6 @@ public class UserService {
             throw new ConflictException("У пользователя уже есть роль " + roleName);
         }
         user.getRoles().add(requireRoleEntity(roleName));
-        events.publishEvent(UserChangedDomainEvent.of(UserChangedDomainEvent.Type.UPDATED, user));
         return userMapper.toResponse(user);
     }
 
@@ -138,7 +125,6 @@ public class UserService {
         if (!removed) {
             throw new BusinessException("У пользователя нет роли " + roleName);
         }
-        events.publishEvent(UserChangedDomainEvent.of(UserChangedDomainEvent.Type.UPDATED, user));
         return userMapper.toResponse(user);
     }
 

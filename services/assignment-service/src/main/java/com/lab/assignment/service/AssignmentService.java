@@ -5,7 +5,6 @@ import com.lab.assignment.api.AssignmentResponse;
 import com.lab.assignment.api.AssignmentUpdateRequest;
 import com.lab.assignment.api.CursorPage;
 import com.lab.assignment.domain.AssignmentEntity;
-import com.lab.assignment.event.AssignmentEventPublisher;
 import com.lab.assignment.exception.BadRequestException;
 import com.lab.assignment.exception.NotFoundException;
 import com.lab.assignment.integration.AssignmentReferenceRequest;
@@ -14,7 +13,6 @@ import com.lab.assignment.repository.AssignmentRepository;
 import com.lab.assignment.security.AssignmentAccess;
 import com.lab.assignment.security.Visibility;
 import com.lab.assignment.validation.DomainValidator;
-import com.lab.common.events.AssignmentEvent;
 import com.lab.common.security.AuthenticatedUser;
 import com.lab.common.security.Roles;
 import lombok.RequiredArgsConstructor;
@@ -39,7 +37,6 @@ public class AssignmentService {
     private final UserClient userClient;
     private final DomainValidator domainValidator;
     private final AssignmentAccess access;
-    private final AssignmentEventPublisher events;
 
     public Mono<CursorPage<AssignmentResponse>> scroll(Long cursor, int size, AuthenticatedUser actor) {
         int safeSize = Math.max(1, Math.min(size, 50));
@@ -119,7 +116,6 @@ public class AssignmentService {
                     domainValidator.validate(assignment);
                     return assignmentRepository.save(assignment);
                 })
-                .flatMap(saved -> events.publish(AssignmentEvent.Type.CREATED, saved).thenReturn(saved))
                 .map(this::toResponse);
     }
 
@@ -133,15 +129,13 @@ public class AssignmentService {
                     domainValidator.validate(assignment);
                     return assignmentRepository.save(assignment);
                 })
-                .flatMap(saved -> events.publish(AssignmentEvent.Type.UPDATED, saved).thenReturn(saved))
                 .map(this::toResponse);
     }
 
     public Mono<Void> delete(Long id, AuthenticatedUser actor) {
         return requireAssignment(id)
                 .flatMap(assignment -> access.requireManage(assignment, actor))
-                .flatMap(assignment -> assignmentRepository.delete(assignment)
-                        .then(events.publish(AssignmentEvent.Type.DELETED, assignment)));
+                .flatMap(assignmentRepository::delete);
     }
 
     public Mono<AssignmentEntity> requireAssignment(Long id) {

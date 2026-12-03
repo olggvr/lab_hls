@@ -1,6 +1,5 @@
 package com.lab.message.notification;
 
-import com.lab.common.events.NotificationEvent;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;

@@ -18,8 +18,6 @@ import java.util.List;
         "spring.cloud.bus.enabled=false",
         "spring.cloud.discovery.enabled=false",
         "eureka.client.enabled=false",
-        "spring.kafka.listener.auto-startup=false",
-        "app.kafka.topics.create=false",
         "app.security.jwt.secret=test-secret-test-secret-test-secret-0123456789"
 })
 @AutoConfigureWebTestClient

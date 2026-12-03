@@ -14,7 +14,7 @@
     <version>3.0.0</version>
     <packaging>pom</packaging>
     <name>school-platform</name>
-    <description>School Management System — microservices (lab 3: JWT, RBAC, Kafka)</description>
+    <description>School Management System — microservices (lab 3: JWT and RBAC)</description>
 
     <modules>
         <module>libs/platform-common</module>

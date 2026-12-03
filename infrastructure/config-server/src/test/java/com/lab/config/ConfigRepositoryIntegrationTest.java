@@ -22,7 +22,6 @@ import static org.assertj.core.api.Assertions.assertThat;
         "eureka.client.enabled=false",
         "eureka.client.register-with-eureka=false",
         "eureka.client.fetch-registry=false",
-        // в unit/integration-тестах брокера Kafka нет: Spring Cloud Bus выключен
         "spring.cloud.bus.enabled=false"
 })
 class ConfigRepositoryIntegrationTest {

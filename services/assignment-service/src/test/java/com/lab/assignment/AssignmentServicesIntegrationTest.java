@@ -3,7 +3,6 @@ package com.lab.assignment;
 import com.lab.assignment.api.AssignmentCreateRequest;
 import com.lab.assignment.api.AssignmentUpdateRequest;
 import com.lab.assignment.api.SubmissionCreateRequest;
-import com.lab.assignment.event.AssignmentEventPublisher;
 import com.lab.assignment.integration.AccessScopeResponse;
 import com.lab.assignment.integration.AssignmentReferenceRequest;
 import com.lab.assignment.integration.AssignmentReferenceResponse;
@@ -11,10 +10,8 @@ import com.lab.assignment.integration.StudentReferenceResponse;
 import com.lab.assignment.integration.UserClient;
 import com.lab.assignment.service.AssignmentService;
 import com.lab.assignment.service.SubmissionService;
-import com.lab.common.events.AssignmentEvent;
 import com.lab.common.security.AuthenticatedUser;
 import jakarta.validation.ConstraintViolationException;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,7 +31,6 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -65,14 +61,6 @@ class AssignmentServicesIntegrationTest {
 
     @MockitoBean
     UserClient userClient;
-
-    @MockitoBean
-    AssignmentEventPublisher events;
-
-    @BeforeEach
-    void kafkaIsMocked() {
-        when(events.publish(any(), any())).thenReturn(Mono.empty());
-    }
 
     private static AuthenticatedUser teacher(long userId) {
         return new AuthenticatedUser(userId, "teacher" + userId, Set.of("TEACHER"));
@@ -109,7 +97,7 @@ class AssignmentServicesIntegrationTest {
     }
 
     @Test
-    void teacherCreatesAssignmentOnlyAsHimself_andEventIsPublished() {
+    void teacherCreatesAssignmentOnlyAsHimself() {
         when(userClient.resolveAssignment(any())).thenReturn(Mono.just(new AssignmentReferenceResponse(
                 16L, 26L, "Teacher", 36L, "6A", 46L, "History")));
 
@@ -119,7 +107,6 @@ class AssignmentServicesIntegrationTest {
         ArgumentCaptor<AssignmentReferenceRequest> reference = ArgumentCaptor.forClass(AssignmentReferenceRequest.class);
         verify(userClient).resolveAssignment(reference.capture());
         assertThat(reference.getValue().teacherUserId()).isEqualTo(26L);
-        verify(events).publish(eq(AssignmentEvent.Type.CREATED), any());
     }
 
     @Test

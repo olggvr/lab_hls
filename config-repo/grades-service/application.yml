@@ -24,8 +24,3 @@ spring:
 springdoc:
   api-docs:
     path: /v3/api-docs
-
-app:
-  # Можно выключить «на лету»: правка + POST http://localhost:8888/actuator/busrefresh (Spring Cloud Bus / Kafka)
-  notifications:
-    enabled: true

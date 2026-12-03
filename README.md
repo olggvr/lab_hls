@@ -1,191 +1,89 @@
 # School Platform — лабораторная работа №3
 
-Микросервисная School Management System (ЛР2) + **авторизация и ролевая модель** (ЛР3):
-Spring Security + JWT, RBAC (SUPERVISOR / TEACHER / STUDENT / PARENT), методы, логика которых
-зависит от текущего пользователя, хранение паролей только в BCrypt. Дополнительно реализованы
-межсервисные изменения через Kafka, мгновенные уведомления (SSE) и обновление конфигурации
-через Kafka (Spring Cloud Bus). Решения домашних заданий в ЛР3 хранятся как текст.
+Микросервисная School Management System из ЛР2 с авторизацией и ролевой моделью ЛР3:
+Spring Security, JWT в `Authorization: Bearer`, роли `SUPERVISOR`, `TEACHER`, `STUDENT`, `PARENT`,
+BCrypt и методы, результат которых зависит от текущего пользователя.
 
-- Сквозная демонстрация одной командой: [`scripts/lab3-demo.sh`](scripts/lab3-demo.sh)
+Файлового сервиса, S3/MinIO и Kafka в этой ветке нет. Решение ДЗ хранится как текст.
+Полная версия для следующей лабораторной сохранена в ветке `feature/lab4-file-service`.
 
-## Архитектура
-
-```text
-                    POST /api/auth/login {username,password}
-client ──────────────────────────────────────────────┐
-  │  Authorization: Bearer <JWT>                     │
-  ▼                                                  ▼
-┌──────────────────────────────┐          ┌───────────────────┐  Feign + CB   ┌──────────────────┐
-│ API Gateway :8080            │─────────▶│ Auth Service :8085│──────────────▶│ User Service     │
-│ • JWT-фильтр (подпись, exp,  │          │ выпуск JWT (HS256)│ /internal/auth│ :8081 JPA        │
-│   iss, roles)                │          └───────────────────┘   /verify     │ users, BCrypt,   │
-│ • /internal/** → 403         │                                              │ RBAC-политики    │
-│ • X-User-* из токена         │──────────────────────────────────────────────▶ @PreAuthorize    │
-└──────┬───────────────────────┘                                              └───────┬──────────┘
-       │ lb:// (Eureka)                                     сервисный JWT (ROLE_SERVICE) ▲ /internal/**
-       ├──────────────▶ Assignment :8083 (Reactor + R2DBC) ─── WebClient + CB ──────────┤
-       ├──────────────▶ Grades     :8084 (Reactor + JPA)   ─── Feign + CB / WebClient ──┤
-       └──────────────▶ Message    :8082 (Reactor + R2DBC) ─── WebClient + CB ──────────┘
-                            ▲  SSE /api/notifications/stream
-   ┌────────────────────────┴───────── Kafka: 3 брокера (KRaft), RF=3, min.insync=2 ─────────────┐
-   │ school.user.events        user → assignment, grades (синхронизация ФИО)                      │
-   │ school.assignment.events  assignment → message (уведомление классу о новом ДЗ)               │
-   │ school.grade.events       grades → message (уведомление ученику и родителям об оценке)       │
-   │ school.notification.events message → все инстансы message (fan-out в SSE)                   │
-   │ springCloudBus            config-server → все сервисы (обновление конфигурации)              │
-   └───────────────────────────────────────────────────────────────────────────────────────────────┘
-Config Server :8888 (git config-repo) · Eureka :8761 · Kafka UI :8090
-```
+## Сервисы
 
 | Модуль | Ответственность | Стек |
 |---|---|---|
-| `libs/platform-common` | общий JWT (выпуск/проверка), роли, сервисные токены, контракты событий Kafka | Spring Security OAuth2 Resource Server, Nimbus JOSE, Spring Kafka |
-| `auth-service` | вход по логину/паролю, выпуск JWT, `/api/auth/me` | Spring MVC + Feign + Resilience4j |
-| `user-service` | пользователи (BCrypt), роли M:N, классы, учителя, ученики, родители, RBAC-политики | Spring MVC + JPA + Liquibase |
-| `assignment-service` | ДЗ и текстовые решения с фильтрацией по пользователю, события ДЗ | WebFlux + R2DBC |
-| `grades-service` | оценки (автор ДЗ), просмотр по роли, событие `grade.published` | WebFlux + JPA |
-| `message-service` | сообщения, рассылки, уведомления из Kafka, SSE | WebFlux + R2DBC |
-| `api-gateway` | единая точка входа, JWT-фильтр, Swagger UI | Spring Cloud Gateway + WebFlux Security |
-| `config-server` | конфигурация из git + рассылка обновлений по Kafka | Spring Cloud Config + Bus Kafka |
-| `eureka-server` | service discovery | Spring Cloud Netflix Eureka |
-
-## Соответствие ТЗ ЛР3
-
-| Требование | Где реализовано |
-|---|---|
-| Spring Security + JWT в `Authorization: Bearer` | `auth-service` выпускает HS256-JWT; каждый сервис — OAuth2 Resource Server (`PlatformSecurityAutoConfiguration`, `JwtSupport`) |
-| JWT-фильтр в Gateway | `GatewaySecurityConfig` (проверка подписи/срока/issuer/ролей), `AuthenticatedUserHeadersFilter` |
-| Ролевая модель SUPERVISOR, TEACHER, STUDENT, PARENT | claim `roles` → authorities `ROLE_*`; `hasRole`/`hasAnyRole` в `@PreAuthorize` |
-| Логика зависит от текущего пользователя | `AccessPolicy` (`@access.*` в user-service), `AssignmentAccess`/`Visibility`, `ReactiveGradeService.resolveGrades`, `ReactiveMessageService` (отправитель/получатель из JWT) |
-| Учитель — только свои ученики и их родители | `@access.canViewStudent`, `canViewParentsOfStudent`, `canViewClassStudents`; оценки — только по своим ДЗ |
-| Ученик — только свои оценки/ДЗ | `Visibility.classes(...)`, `resolveSubmittingStudent`, grades по `uid` |
-| Родитель — только данные своих детей | `canViewStudent`, `canViewChildrenOfParent`, grades: `own.studentIds ⊇ target.studentIds` |
-| SUPERVISOR — полный доступ | `isSupervisor()` во всех политиках |
-| Пароль никогда не отдаётся | в `UserResponse` нет поля пароля, `passwordHash` с `@JsonIgnore`, `toString()` DTO маскирует пароль; тесты это проверяют |
-| Пароли только в хешированном виде | `BCryptPasswordEncoder(10)`; хеш не покидает user-service (проверка — `/internal/auth/verify`) |
-| Создание пользователей — только SUPERVISOR | `@PreAuthorize("hasRole('SUPERVISOR')")` на `POST /api/users`; первый админ — `SupervisorBootstrap` |
-| Swagger с указанием ролей | у каждого метода `description = "Доступ: ..."`, схема `bearerAuth` и кнопка Authorize |
-| Межсервисные вызовы | только `/internal/**` с сервисным JWT (`ROLE_SERVICE`), Gateway их не пропускает |
-
-Из ЛР2 сохранено и доработано: Eureka, Config Server, Gateway, Feign, Circuit Breaker (4xx больше
-не считаются отказом — `DownstreamRejectedException` в `ignoreExceptions`), Reactor + R2DBC
-(assignment, message), Reactor + JPA (grades).
-
-### Замечания преподавателя
-
-| Замечание | Решение |
-|---|---|
-| «Сервисы должны узнавать об изменении через Kafka» | `school.user.events`: смена ФИО → assignment/grades обновляют свои копии; ДЗ/оценки → `message-service` |
-| «Notification сразу получал уведомления, а не запросом» | grades → Kafka вместо синхронного HTTP в message; клиент получает push по SSE `/api/notifications/stream` |
-| «Конфиги с Kafka должны подгружаться» | (1) настройки Kafka — в `config-repo/common`; (2) Spring Cloud Bus поверх Kafka: `POST :8888/actuator/busrefresh` → все сервисы перечитывают конфиг |
+| `auth-service` | вход по логину/паролю, выпуск JWT | Spring MVC, Feign |
+| `user-service` | пользователи, роли, классы, учителя, ученики, родители | MVC, JPA, Liquibase |
+| `assignment-service` | ДЗ и текстовые решения | WebFlux, R2DBC |
+| `grades-service` | оценки и ролевая видимость | Reactor, JPA |
+| `message-service` | личные сообщения, рассылки, локальная SSE-доставка | WebFlux, R2DBC |
+| `api-gateway` | единая точка входа, JWT-фильтр, общий Swagger | Spring Cloud Gateway |
+| `config-server` | конфигурация из `config-repo` | Spring Cloud Config |
+| `eureka-server` | service discovery | Eureka |
 
 ## Запуск
 
-Нужны Docker Compose, свободные порты `5432–5435`, `8080–8085`, `8090`, `8761`, `8888`.
+Нужны Java 21, Maven, Docker и Docker Compose.
 
 ```bash
 cp .env.example .env
-# обязательно задайте JWT_SECRET (>= 32 байт), например:
-#   JWT_SECRET=$(openssl rand -base64 48)
+# задать JWT_SECRET длиной не менее 32 байт
 docker compose up -d --build
-docker compose ps          # дождитесь healthy у всех сервисов
+docker compose ps
 ```
 
-- API Gateway: http://localhost:8080, Swagger UI: http://localhost:8080/swagger-ui
-- Eureka: http://localhost:8761 · Kafka UI: http://localhost:8090
+Основные адреса:
 
-### Демо-учётки (Liquibase context `demo`, пароль у всех `Passw0rd!`)
+- Gateway и Swagger UI: <http://localhost:8080/swagger-ui>
+- Eureka: <http://localhost:8761>
+- Config Server: <http://localhost:8888>
 
-| Логин | Роль | userId | Кто это |
-|---|---|---|---|
-| `admin` | SUPERVISOR | 1 | администратор |
-| `ivanova` | TEACHER | 2 | математика, 7А и 7Б |
-| `petrov` | TEACHER | 3 | русский язык, 7А и 7Б |
-| `smirnov.a` | STUDENT | 4 | 7А (studentId 1) |
-| `kuznetsova.o` | STUDENT | 5 | 7А (studentId 2) |
-| `volkov.d` | STUDENT | 6 | 7Б (studentId 3) |
-| `smirnova.e` | PARENT | 7 | мать smirnov.a |
-| `kuznetsov.p` | PARENT | 8 | отец kuznetsova.o |
+В Swagger сначала вызвать `POST /api/auth/login`, скопировать `accessToken`, нажать **Authorize** и
+вставить токен. Префикс `Bearer` Swagger добавит сам.
 
-Без демо-данных (`USER_LIQUIBASE_CONTEXTS=` пусто) первый администратор создаётся из
-`BOOTSTRAP_ADMIN_PASSWORD`.
+## Демо-учётки
+
+Пароль у всех: `Passw0rd!`.
+
+| Логин | Роль | userId |
+|---|---|---:|
+| `admin` | SUPERVISOR | 1 |
+| `ivanova` | TEACHER | 2 |
+| `petrov` | TEACHER | 3 |
+| `smirnov.a` | STUDENT | 4 |
+| `kuznetsova.o` | STUDENT | 5 |
+| `volkov.d` | STUDENT | 6 |
+| `smirnova.e` | PARENT | 7 |
+| `kuznetsov.p` | PARENT | 8 |
 
 ## Демонстрация
-
-Полный сценарий одной командой (нужны `curl` и `jq`):
 
 ```bash
 ./scripts/lab3-demo.sh
 ```
 
-Вручную:
+Скрипт показывает 401/403, вход и JWT, создание пользователя только SUPERVISOR,
+видимость данных по ролям, текстовую сдачу ДЗ, выставление оценки и SSE-сообщения.
 
-```bash
-TOKEN=$(curl -s -X POST localhost:8080/api/auth/login -H 'Content-Type: application/json' \
-  -d '{"username":"ivanova","password":"Passw0rd!"}' | jq -r .accessToken)
+Пример текстового решения:
 
-curl -i localhost:8080/api/users                                         # 401 — без токена
-curl -s localhost:8080/api/users/me -H "Authorization: Bearer $TOKEN" | jq # кто я
-curl -i -X POST localhost:8080/api/users -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' -d '{}'                             # 403 — не SUPERVISOR
-curl -s localhost:8080/api/students/1/parents -H "Authorization: Bearer $TOKEN" | jq  # свой ученик — ок
+```http
+POST /api/assignments/{assignmentId}/submissions
+Authorization: Bearer <student-jwt>
+Content-Type: application/json
+
+{"content":"1/2 + 1/3 = 5/6. Ответ: 5/6."}
 ```
 
-Мгновенные уведомления: в одном терминале
+## Тесты
 
 ```bash
-PARENT=$(curl -s -X POST localhost:8080/api/auth/login -H 'Content-Type: application/json' \
-  -d '{"username":"smirnova.e","password":"Passw0rd!"}' | jq -r .accessToken)
-curl -N localhost:8080/api/notifications/stream -H "Authorization: Bearer $PARENT"
+JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn clean verify
 ```
 
-в другом — учитель ставит оценку, и событие сразу приходит в первый терминал:
-
-```bash
-curl -s -X POST localhost:8080/api/assignments/1/grade -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' -d '{"studentId":1,"grade":5}' | jq
-```
-
-### Обновление конфигурации через Kafka (Spring Cloud Bus)
-
-```bash
-CONFIG_SERVER_PROFILE=native docker compose up -d config-server   # конфиги читаются с хоста
-# в config-repo/grades-service/application.yml: app.notifications.enabled: false
-curl -X POST localhost:8888/actuator/busrefresh                     # событие уходит в топик springCloudBus
-docker compose logs grades-service | grep "Keys refreshed"   # [app.notifications.enabled] — без рестарта
-```
-
-### Circuit Breaker (ЛР2) с токеном
-
-```bash
-docker compose stop user-service
-for i in {1..6}; do curl -s -o /dev/null -w "HTTP %{http_code}\n" -X POST localhost:8080/api/messages \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"recipientIds":[4],"subject":"CB","body":"demo"}'; done            # 503 (fallback)
-docker compose exec message-service wget -qO- localhost:8082/actuator/circuitbreakers   # OPEN
-docker compose start user-service
-```
-
-## Сборка и тесты
-
-```bash
-mvn clean verify
-```
-
-Java 21, интеграционные тесты — Testcontainers (нужен запущенный Docker), JaCoCo ≥ 70% по сервисному слою.
-Новые тесты ЛР3:
-
-- `TokenIssuerTest` — подпись, срок, issuer, чужой ключ, сервисный токен;
-- `user-service/SecurityIntegrationTest` — 401/403, BCrypt, пароль не возвращается, только SUPERVISOR создаёт
-  пользователей, учитель/родитель/ученик видят только своё, `/internal/**` только для `ROLE_SERVICE`;
-- `AuthApiIntegrationTest` — вход, 401 при неверном пароле, `/api/auth/me`;
-- `GatewaySecurityTest` — 401 без токена и с поддельным токеном, `/internal/**` закрыт;
-- `AssignmentServicesIntegrationTest`, `ReactiveGradeServiceIntegrationTest`,
-  `ReactiveMessageServiceIntegrationTest` — видимость данных по ролям.
+Интеграционные тесты используют Testcontainers, поэтому Docker должен быть запущен.
 
 ## Конфигурация
 
-- `config-repo/common/application.yml` — Eureka, Kafka (acks=all, idempotence), Spring Cloud Bus, JWT, Resilience4j;
-- `config-repo/<service>/application.yml` — настройки сервиса;
-- секреты (`JWT_SECRET`, пароли БД) — только в `.env`, в git их нет:
-  config-repo содержит плейсхолдеры `${JWT_SECRET}`, значение подставляет сам сервис.
+- `config-repo/common/application.yml` — Eureka, JWT, Feign и Resilience4j;
+- `config-repo/<service>/application.yml` — настройки конкретного сервиса;
+- секреты и пароли БД — только в `.env`.

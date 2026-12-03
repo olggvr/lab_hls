@@ -2,13 +2,8 @@ spring:
   cloud:
     config:
       enabled: false
-    bus:
-      enabled: false
     discovery:
       enabled: false
-  kafka:
-    listener:
-      auto-startup: false
 
 eureka:
   client:
@@ -18,6 +13,3 @@ app:
   security:
     jwt:
       secret: test-secret-test-secret-test-secret-0123456789
-  kafka:
-    topics:
-      create: false

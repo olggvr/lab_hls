@@ -7,12 +7,9 @@ import com.lab.grades.api.GradeRequest;
 import com.lab.grades.api.GradeResponse;
 import com.lab.grades.api.GradedSubmissionResponse;
 import com.lab.grades.domain.GradeEntity;
-import com.lab.grades.event.GradeEventPublisher;
 import com.lab.grades.integration.AccessScopeClient;
 import com.lab.grades.integration.AccessScopeResponse;
 import com.lab.grades.integration.AssignmentClient;
-import com.lab.grades.integration.GradeAudienceClient;
-import com.lab.grades.integration.GradeAudienceResponse;
 import com.lab.grades.integration.GradingContextResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
@@ -30,26 +27,19 @@ import java.util.List;
  *     <li>оценки пользователя — сам пользователь, SUPERVISOR, родитель ученика,
  *     учитель класса ученика (только по своим ДЗ).</li>
  * </ul>
- * Уведомление о новой оценке уходит в Kafka, message-service доставляет его получателям сразу (SSE).
  */
 @Service
 @RequiredArgsConstructor
 public class ReactiveGradeService {
     private final AssignmentClient assignmentClient;
-    private final GradeAudienceClient gradeAudienceClient;
     private final AccessScopeClient accessScopeClient;
     private final GradePersistenceService persistenceService;
-    private final GradeEventPublisher events;
 
     public Mono<GradeResponse> grade(Long assignmentId, GradeRequest request, AuthenticatedUser actor) {
         return assignmentClient.gradingContext(assignmentId, request.studentId())
                 .flatMap(context -> requireAuthor(context, actor))
-                .zipWith(blocking(() -> gradeAudienceClient.gradeAudience(request.studentId())), GradeContext::new)
-                .flatMap(context -> blocking(() -> persistenceService.save(context.assignment(), request.grade()))
-                        .map(saved -> new PersistedGrade(context, saved)))
-                .flatMap(result -> events.gradePublished(result.grade(), result.context().assignment(),
-                                result.context().audience())
-                        .thenReturn(toResponse(result.grade(), result.context().audience())));
+                .flatMap(context -> blocking(() -> persistenceService.save(context, request.grade())))
+                .map(this::toResponse);
     }
 
     public Flux<GradeEntryResponse> listForUser(Long userId, AuthenticatedUser actor) {
@@ -97,11 +87,11 @@ public class ReactiveGradeService {
         return blocking(call).flatMapMany(Flux::fromIterable);
     }
 
-    private GradeResponse toResponse(GradeEntity grade, GradeAudienceResponse audience) {
+    private GradeResponse toResponse(GradeEntity grade) {
         GradedSubmissionResponse submission = new GradedSubmissionResponse(
                 grade.getSubmissionId(), grade.getAssignmentId(), grade.getStudentId(), grade.getStudentName(),
                 grade.getContent(), grade.getSubmittedAt(), grade.getGrade(), "GRADED", grade.getGradedAt());
-        return new GradeResponse(submission, "QUEUED", audience.recipientIds().size());
+        return new GradeResponse(submission);
     }
 
     private GradeEntryResponse toEntry(GradeEntity grade) {
@@ -110,9 +100,4 @@ public class ReactiveGradeService {
                 grade.getGradedAt());
     }
 
-    private record GradeContext(GradingContextResponse assignment, GradeAudienceResponse audience) {
-    }
-
-    private record PersistedGrade(GradeContext context, GradeEntity grade) {
-    }
 }

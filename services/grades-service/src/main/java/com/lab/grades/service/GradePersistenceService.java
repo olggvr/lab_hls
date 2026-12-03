@@ -43,11 +43,6 @@ public class GradePersistenceService {
                 : gradeRepository.findByStudentIdInAndTeacherIdOrderByGradedAtDesc(studentIds, teacherId);
     }
 
-    @Transactional
-    public int renameStudent(Long studentId, String name) {
-        return gradeRepository.renameStudent(studentId, name);
-    }
-
     @Transactional(readOnly = true)
     public List<GradeEntity> findForScope(GradeScopeResponse scope) {
         return switch (scope.role()) {

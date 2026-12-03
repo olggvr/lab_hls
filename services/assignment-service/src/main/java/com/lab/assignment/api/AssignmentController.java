@@ -67,8 +67,8 @@ public class AssignmentController {
     }
 
     @Operation(summary = "Создать ДЗ",
-            description = "Доступ: TEACHER (по своим классам/предметам, teacherId из JWT) или SUPERVISOR (teacherId обязателен). "
-                    + "Событие assignment.CREATED уходит в Kafka -> уведомления ученикам и родителям класса.")
+            description = "Доступ: TEACHER (по своим классам/предметам, teacherId из JWT) "
+                    + "или SUPERVISOR (teacherId обязателен).")
     @PreAuthorize("hasAnyRole('TEACHER','SUPERVISOR')")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)

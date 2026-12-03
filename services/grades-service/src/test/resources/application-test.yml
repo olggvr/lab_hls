@@ -1,10 +1,5 @@
 spring:
-  kafka:
-    listener:
-      auto-startup: false
   cloud:
-    bus:
-      enabled: false
     config:
       enabled: false
   datasource:
@@ -18,11 +13,7 @@ eureka:
   client:
     enabled: false
 
-# ЛР3: секрет JWT для тестов; Kafka и Spring Cloud Bus в тестах не используются
 app:
   security:
     jwt:
       secret: test-secret-test-secret-test-secret-0123456789
-  kafka:
-    topics:
-      create: false

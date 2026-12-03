@@ -3,9 +3,7 @@ package com.lab.school.service;
 import com.lab.school.dto.user.PasswordChangeRequest;
 import com.lab.school.dto.user.PasswordPolicy;
 import com.lab.school.dto.user.UserCreateRequest;
-import com.lab.school.event.UserChangedDomainEvent;
 import com.lab.school.exception.BusinessException;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import com.lab.school.dto.user.UserResponse;
@@ -43,9 +41,6 @@ class UserServiceTest {
     @Mock
     private RoleRepository roleRepository;
 
-    @Mock
-    private ApplicationEventPublisher events;
-
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
 
     private UserService userService;
@@ -53,7 +48,7 @@ class UserServiceTest {
     @BeforeEach
     void setUp() {
         userService = new UserService(userRepository, roleRepository, Mappers.getMapper(UserMapper.class),
-                passwordEncoder, events);
+                passwordEncoder);
     }
 
     @Test
@@ -81,8 +76,6 @@ class UserServiceTest {
         assertThat(UserResponse.class.getRecordComponents())
                 .extracting(java.lang.reflect.RecordComponent::getName)
                 .doesNotContain("password", "passwordHash");
-        // об изменении узнают другие сервисы (после коммита -> Kafka)
-        verify(events).publishEvent(any(UserChangedDomainEvent.class));
     }
 
     @Test

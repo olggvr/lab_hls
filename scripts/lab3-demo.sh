@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Сквозная демонстрация ЛР3 через API Gateway: JWT, роли, логика по текущему пользователю,
-# Kafka-события, мгновенные уведомления (SSE), текстовые решения ДЗ.
+# ролевая бизнес-логика, SSE для сообщений и текстовые решения ДЗ.
 # Требования: docker compose up -d --build уже выполнен, установлены curl и jq.
 set -euo pipefail
 
@@ -45,36 +45,34 @@ echo "те же контакты для ученика               -> HTTP $(c
 echo "ДЗ, видимые ученику (только его класс):"
 curl -s -H "Authorization: Bearer $STUDENT" "$GW/api/assignments" | jq '[.items[] | {id, className, title}]'
 
-step "5. Подписка родителя на мгновенные уведомления (SSE, без опроса inbox)"
+step "5. Подписка ученика на новые сообщения (SSE, без опроса inbox)"
 SSE_LOG=$(mktemp)
-curl -sN -H "Authorization: Bearer $PARENT" "$GW/api/notifications/stream" > "$SSE_LOG" &
+curl -sN -H "Authorization: Bearer $STUDENT" "$GW/api/notifications/stream" > "$SSE_LOG" &
 SSE_PID=$!
 sleep 2
 
-step "6. Учитель ставит оценку -> grade.published в Kafka -> message-service -> SSE"
-curl -s -X POST "$GW/api/assignments/1/grade" -H "Authorization: Bearer $TEACHER" \
-  -H 'Content-Type: application/json' -d '{"studentId":1,"grade":5}' | jq .
-echo "чужой учитель (petrov) ставит оценку -> HTTP $(code -X POST "$GW/api/assignments/1/grade" \
-  -H "Authorization: Bearer $(login petrov)" -H 'Content-Type: application/json' -d '{"studentId":1,"grade":2}')"
+step "6. Учитель пишет ученику -> message-service сохраняет в БД и сразу отдаёт по SSE"
+curl -s -X POST "$GW/api/messages" -H "Authorization: Bearer $TEACHER" \
+  -H 'Content-Type: application/json' -d '{"recipientIds":[4],"subject":"Проверка","body":"Принеси тетрадь"}' | jq .
+sleep 1
+echo "Что пришло ученику по SSE:"; cat "$SSE_LOG"
+kill "$SSE_PID" 2>/dev/null || true
 
-step "7. Новое ДЗ -> assignment.CREATED в Kafka -> уведомления ученикам и родителям 7А"
+step "7. Учитель создаёт новое ДЗ"
 NEW_ASSIGNMENT=$(curl -s -X POST "$GW/api/assignments" -H "Authorization: Bearer $TEACHER" -H 'Content-Type: application/json' \
   -d "{\"classId\":1,\"subjectId\":1,\"title\":\"Дроби\",\"description\":\"№ 1-5\",\"dueDate\":\"$(date -v+7d +%F 2>/dev/null || date -d '+7 days' +%F)\"}")
 echo "$NEW_ASSIGNMENT" | jq .
 NEW_ASSIGNMENT_ID=$(echo "$NEW_ASSIGNMENT" | jq -r .id)
-sleep 3
-echo "Что пришло родителю по SSE:"; cat "$SSE_LOG"
-kill "$SSE_PID" 2>/dev/null || true
-
 step "8. Ученик отправляет текстовое решение ДЗ (без файлового сервиса)"
 curl -s -X POST "$GW/api/assignments/$NEW_ASSIGNMENT_ID/submissions" \
   -H "Authorization: Bearer $STUDENT" -H 'Content-Type: application/json' \
   -d '{"content":"1/2 + 1/3 = 5/6. Ответ: 5/6."}' | jq .
 
-step "9. Входящие родителя (уведомления уже лежат и в БД)"
-curl -s -H "Authorization: Bearer $PARENT" "$GW/api/messages/inbox?size=5" | jq '[.[] | {type, subject, body}]'
+step "9. Учитель ставит оценку; чужой учитель получает 403"
+curl -s -X POST "$GW/api/assignments/$NEW_ASSIGNMENT_ID/grade" -H "Authorization: Bearer $TEACHER" \
+  -H 'Content-Type: application/json' -d '{"studentId":1,"grade":5}' | jq .
+echo "чужой учитель (petrov) -> HTTP $(code -X POST "$GW/api/assignments/$NEW_ASSIGNMENT_ID/grade" \
+  -H "Authorization: Bearer $(login petrov)" -H 'Content-Type: application/json' -d '{"studentId":1,"grade":2}')"
 
-step "10. Kafka: 3 брокера, replication.factor=3, min.insync.replicas=2"
-docker compose exec -T kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 \
-  --describe --topic school.grade.events || true
-echo "Kafka UI: http://localhost:8090"
+step "10. Входящие ученика: сообщение лежит в БД"
+curl -s -H "Authorization: Bearer $STUDENT" "$GW/api/messages/inbox?size=5" | jq '[.[] | {type, subject, body}]'

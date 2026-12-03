@@ -25,7 +25,7 @@ public class GradeController {
     private final ReactiveGradeService gradeService;
 
     @Operation(summary = "Выставить оценку за решение",
-            description = "Доступ: TEACHER — автор ДЗ, или SUPERVISOR. Уведомление ученику и родителям уходит через Kafka.")
+            description = "Доступ: TEACHER — автор ДЗ, или SUPERVISOR.")
     @PreAuthorize("hasAnyRole('TEACHER','SUPERVISOR')")
     @PostMapping("/api/assignments/{assignmentId}/grade")
     public Mono<GradeResponse> grade(

@@ -2,13 +2,11 @@ package com.lab.school.integration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
-import com.lab.common.events.DomainEventPublisher;
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcBuilderCustomizer;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -63,10 +61,6 @@ public abstract class AbstractIntegrationTest {
                             new SimpleGrantedAuthority("ROLE_SERVICE"))));
         }
     }
-
-    /** Kafka в тестах не нужна: события пользователей перехватываются моком. */
-    @MockitoBean
-    protected DomainEventPublisher domainEventPublisher;
 
     /** JWT конкретного пользователя с одной ролью. */
     protected static RequestPostProcessor as(long userId, String role) {

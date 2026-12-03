@@ -4,7 +4,6 @@ import com.lab.message.api.BroadcastAudience;
 import com.lab.message.api.BroadcastRequest;
 import com.lab.message.api.BroadcastScope;
 import com.lab.message.api.DirectMessageRequest;
-import com.lab.message.api.GradeNotificationRequest;
 import com.lab.message.integration.UserClient;
 import com.lab.message.integration.AudienceResponse;
 import com.lab.message.integration.DirectAudienceRequest;
@@ -79,12 +78,12 @@ class ReactiveMessageServiceIntegrationTest {
     @Autowired
     ReactiveMessageService service;
 
-    /** Kafka в тестах не используется: онлайн-доставка (SSE) замокана. */
+    /** Онлайн-доставка (SSE) замокана: здесь проверяется хранение. */
     @MockitoBean
     NotificationAnnouncer notificationAnnouncer;
 
     @BeforeEach
-    void kafkaIsMocked() {
+    void notificationsAreMocked() {
         when(notificationAnnouncer.announce(any(), any())).thenReturn(Mono.empty());
     }
 
@@ -115,7 +114,7 @@ class ReactiveMessageServiceIntegrationTest {
     }
 
     @Test
-    void supportsBroadcastGradeNotificationReadingAndDeleting() {
+    void supportsBroadcastReadingAndDeleting() {
         when(userClient.resolveBroadcast(any()))
                 .thenReturn(Mono.just(new AudienceResponse(1L, "Teacher", List.of(2L, 2L, 3L))));
 
@@ -136,11 +135,6 @@ class ReactiveMessageServiceIntegrationTest {
                 .expectError(AccessDeniedException.class)
                 .verify();
         assertThat(service.markRead(broadcast.id(), 2L).block().read()).isTrue();
-
-        var notification = service.notifyGrade(new GradeNotificationRequest(
-                1L, "Teacher", "New grade", "Grade: 5", List.of(2L, 3L))).block();
-        assertThat(notification.delivered()).isTrue();
-        assertThat(notification.recipientsCount()).isEqualTo(2);
 
         service.deleteMessage(broadcast.id(), TEACHER).block();
         StepVerifier.create(service.getMessage(broadcast.id(), TEACHER))

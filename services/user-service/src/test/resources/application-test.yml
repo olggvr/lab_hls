@@ -1,10 +1,4 @@
 spring:
-  cloud:
-    bus:
-      enabled: false
-  kafka:
-    listener:
-      auto-startup: false
   liquibase:
     # Демо-данные (context "demo") в тестах не грузим — каждый тест создаёт свои данные
     contexts: test
@@ -23,11 +17,7 @@ logging:
   level:
     org.hibernate.SQL: warn
 
-# ЛР3: секрет JWT для тестов; Kafka и Spring Cloud Bus в тестах не используются
 app:
   security:
     jwt:
       secret: test-secret-test-secret-test-secret-0123456789
-  kafka:
-    topics:
-      create: false

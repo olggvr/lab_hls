@@ -2,10 +2,8 @@ package com.lab.message.service;
 
 import com.lab.message.api.BroadcastRequest;
 import com.lab.message.api.DirectMessageRequest;
-import com.lab.message.api.GradeNotificationRequest;
 import com.lab.message.api.InboxItemResponse;
 import com.lab.message.api.MessageResponse;
-import com.lab.message.api.NotificationResponse;
 import com.lab.message.domain.MessageEntity;
 import com.lab.message.domain.MessageType;
 import com.lab.message.domain.RecipientEntity;
@@ -56,18 +54,6 @@ public class ReactiveMessageService {
                 actor.requireId(), request.scope(), request.classId(), request.year(), request.audience());
         return userClient.resolveBroadcast(audienceRequest)
                 .flatMap(audience -> saveMessage(audience, request.subject(), request.body(), MessageType.BROADCAST));
-    }
-
-    public Mono<NotificationResponse> notifyGrade(GradeNotificationRequest request) {
-        return notify(request, MessageType.GRADE_NOTIFICATION);
-    }
-
-    /** Системное уведомление (из события Kafka) — без проверки прав: отправитель уже проверен сервисом-источником. */
-    public Mono<NotificationResponse> notify(GradeNotificationRequest request, MessageType type) {
-        AudienceResponse audience = new AudienceResponse(
-                request.senderId(), request.senderName(), request.recipientIds());
-        return saveMessage(audience, request.subject(), request.body(), type)
-                .map(message -> new NotificationResponse(message.id(), message.recipientsCount(), true));
     }
 
     /** Сообщение видят отправитель, получатели и SUPERVISOR. */
@@ -121,7 +107,7 @@ public class ReactiveMessageService {
                         .count()
                         .map(count -> toResponse(saved, count.intValue())))
                 .as(transactionalOperator::transactional)
-                // после коммита: мгновенная доставка онлайн-получателям (Kafka -> SSE)
+                // после коммита: мгновенная доставка онлайн-получателям через SSE
                 .flatMap(response -> notifications.announce(response, recipientIds).thenReturn(response));
     }
 

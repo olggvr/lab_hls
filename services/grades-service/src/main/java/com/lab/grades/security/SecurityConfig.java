@@ -1,10 +1,10 @@
 package com.lab.grades.security;
 
+import com.lab.common.security.JwtSupport;
 import com.lab.common.security.ReactiveSecurityErrors;
 import com.lab.common.security.SecurityClaims;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableReactiveMethodSecurity;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
@@ -34,7 +34,7 @@ public class SecurityConfig {
                         .pathMatchers("/api/**").authenticated()
                         .anyExchange().denyAll())
                 .oauth2ResourceServer(o -> o
-                        .jwt(Customizer.withDefaults())
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(JwtSupport.reactiveAuthenticationConverter()))
                         .authenticationEntryPoint(ReactiveSecurityErrors.unauthorized())
                         .accessDeniedHandler(ReactiveSecurityErrors.forbidden()))
                 .exceptionHandling(e -> e

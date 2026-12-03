@@ -60,6 +60,15 @@ class GatewaySecurityTest {
     }
 
     @Test
+    void rolesClaimIsMappedToSpringRoleAuthority() {
+        String token = tokenIssuer.issueUserToken(1L, "admin", List.of("SUPERVISOR")).value();
+        client.get().uri("/actuator")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .exchange()
+                .expectStatus().isOk();
+    }
+
+    @Test
     void loginIsPublic() {
         // маршрута в тесте нет (нет Config Server), но фильтр безопасности запрос пропустил: не 401/403
         client.post().uri("/api/auth/login").exchange()

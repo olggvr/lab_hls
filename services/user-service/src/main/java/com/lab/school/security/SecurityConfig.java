@@ -1,10 +1,10 @@
 package com.lab.school.security;
 
+import com.lab.common.security.JwtSupport;
 import com.lab.common.security.SecurityClaims;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -34,7 +34,8 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/**").hasRole("SUPERVISOR")
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())
-                .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults())
+                .oauth2ResourceServer(o -> o.jwt(jwt -> jwt
+                                .jwtAuthenticationConverter(JwtSupport.authenticationConverter()))
                         .authenticationEntryPoint(errors)
                         .accessDeniedHandler(errors))
                 .exceptionHandling(e -> e.authenticationEntryPoint(errors).accessDeniedHandler(errors))

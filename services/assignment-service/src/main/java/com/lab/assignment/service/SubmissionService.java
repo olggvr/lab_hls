@@ -48,7 +48,7 @@ public class SubmissionService {
                                         ? Mono.error(new ConflictException("Ученик уже отправил решение этого задания"))
                                         : save(new SubmissionEntity(
                                                 null, assignmentId, student.studentId(), student.studentUserId(),
-                                                student.studentName(), request.contentUrl(), LocalDateTime.now(),
+                                                student.studentName(), request.content(), LocalDateTime.now(),
                                                 "SUBMITTED"))))
                 .map(this::toResponse)
                 .as(transactionalOperator::transactional);
@@ -106,14 +106,14 @@ public class SubmissionService {
     private GradingContextResponse toGradingContext(AssignmentEntity assignment, SubmissionEntity submission) {
         return new GradingContextResponse(
                 submission.getId(), assignment.getId(), submission.getStudentId(),
-                submission.getStudentName(), submission.getContentUrl(), submission.getSubmittedAt(),
+                submission.getStudentName(), submission.getContent(), submission.getSubmittedAt(),
                 assignment.getTeacherId(), assignment.getTeacherUserId(), assignment.getTeacherName(),
                 assignment.getTitle(), assignment.getSubjectName());
     }
 
     private SubmissionResponse toResponse(SubmissionEntity entity) {
         return new SubmissionResponse(entity.getId(), entity.getAssignmentId(), entity.getStudentId(),
-                entity.getStudentName(), entity.getContentUrl(), entity.getSubmittedAt(), null,
+                entity.getStudentName(), entity.getContent(), entity.getSubmittedAt(), null,
                 entity.getStatus(), null);
     }
 

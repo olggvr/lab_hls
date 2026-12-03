@@ -12,7 +12,6 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PastOrPresent;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
@@ -50,10 +49,10 @@ public class GradeEntity {
     @Column(name = "subject_name", nullable = false, length = 100)
     @NotBlank @Size(max = 100)
     private String subjectName;
-    @Column(name = "content_url", nullable = false, length = 500)
-    @NotBlank @Size(max = 500)
-    @Pattern(regexp = "^https?://.+", message = "должна быть ссылкой http(s)://")
-    private String contentUrl;
+    // Физическое имя сохранено для совместимости с уже созданными БД; значение — текст решения.
+    @Column(name = "content_url", nullable = false, length = 5000)
+    @NotBlank @Size(max = 5000)
+    private String content;
     @Column(name = "submitted_at", nullable = false)
     @NotNull @PastOrPresent
     private LocalDateTime submittedAt;

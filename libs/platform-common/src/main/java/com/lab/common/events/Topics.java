@@ -12,8 +12,6 @@ public final class Topics {
     public static final String ASSIGNMENT_EVENTS = "school.assignment.events";
     /** grades-service -> message-service: выставлена оценка -> уведомление ученику и родителям. */
     public static final String GRADE_EVENTS = "school.grade.events";
-    /** file-service -> message-service: файл загружен/удалён в S3. */
-    public static final String FILE_EVENTS = "school.file.events";
     /** message-service -> все инстансы message-service: доставка уведомлений онлайн-клиентам (SSE). */
     public static final String NOTIFICATION_EVENTS = "school.notification.events";
 

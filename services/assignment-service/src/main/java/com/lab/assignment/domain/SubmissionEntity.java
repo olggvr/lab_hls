@@ -31,9 +31,9 @@ public class SubmissionEntity {
     private Long studentUserId;
     @NotBlank @Size(max = 150)
     private String studentName;
-    @NotBlank @Size(max = 500)
-    @Pattern(regexp = "^https?://.+", message = "должна быть ссылкой http(s)://")
-    private String contentUrl;
+    @NotBlank @Size(max = 5000)
+    @org.springframework.data.relational.core.mapping.Column("content_url")
+    private String content;
     @NotNull @PastOrPresent
     private LocalDateTime submittedAt;
     @NotBlank @Pattern(regexp = "SUBMITTED")

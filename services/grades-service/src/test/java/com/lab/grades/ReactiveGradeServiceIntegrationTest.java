@@ -73,7 +73,7 @@ class ReactiveGradeServiceIntegrationTest {
 
     private void context(long assignmentId, long studentId, long teacherId, long teacherUserId) {
         when(assignmentClient.gradingContext(assignmentId, studentId)).thenReturn(Mono.just(new GradingContextResponse(
-                100L + assignmentId, assignmentId, studentId, "Student", "https://files.test/a.pdf", LocalDateTime.now(),
+                100L + assignmentId, assignmentId, studentId, "Student", "Текст решения A", LocalDateTime.now(),
                 teacherId, teacherUserId, "Teacher", "Homework", "Math")));
     }
 
@@ -139,7 +139,7 @@ class ReactiveGradeServiceIntegrationTest {
     @Test
     void rejectsInvalidDomainDataFromAssignmentService() {
         when(assignmentClient.gradingContext(2L, 11L)).thenReturn(Mono.just(new GradingContextResponse(
-                101L, 2L, 11L, "", "https://files.test/b.pdf", LocalDateTime.now(),
+                101L, 2L, 11L, "", "Текст решения B", LocalDateTime.now(),
                 21L, 3L, "Teacher", "Homework", "Math")));
         when(gradeAudienceClient.gradeAudience(11L)).thenReturn(new GradeAudienceResponse(
                 11L, "Student", List.of(5L)));

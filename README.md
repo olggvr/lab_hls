@@ -2,13 +2,10 @@
 
 Микросервисная School Management System (ЛР2) + **авторизация и ролевая модель** (ЛР3):
 Spring Security + JWT, RBAC (SUPERVISOR / TEACHER / STUDENT / PARENT), методы, логика которых
-зависит от текущего пользователя, хранение паролей только в BCrypt. Дополнительно по замечаниям
-преподавателя: файлы в S3 (Silo, MinIO-совместимый API), межсервисные изменения через Kafka, мгновенные уведомления (SSE)
-и обновление конфигурации через Kafka (Spring Cloud Bus).
+зависит от текущего пользователя, хранение паролей только в BCrypt. Дополнительно реализованы
+межсервисные изменения через Kafka, мгновенные уведомления (SSE) и обновление конфигурации
+через Kafka (Spring Cloud Bus). Решения домашних заданий в ЛР3 хранятся как текст.
 
-- Подготовка к защите ЛР3: [`LAB3_DEFENSE_THEORY.md`](LAB3_DEFENSE_THEORY.md)
-- Запуск, Swagger и сценарий показа: [`LAB3_RUN_AND_DEMO.md`](LAB3_RUN_AND_DEMO.md)
-- Теория ЛР2: [`LAB2_DEFENSE_THEORY.md`](LAB2_DEFENSE_THEORY.md)
 - Сквозная демонстрация одной командой: [`scripts/lab3-demo.sh`](scripts/lab3-demo.sh)
 
 ## Архитектура
@@ -28,19 +25,16 @@ client ────────────────────────�
        │ lb:// (Eureka)                                     сервисный JWT (ROLE_SERVICE) ▲ /internal/**
        ├──────────────▶ Assignment :8083 (Reactor + R2DBC) ─── WebClient + CB ──────────┤
        ├──────────────▶ Grades     :8084 (Reactor + JPA)   ─── Feign + CB / WebClient ──┤
-       ├──────────────▶ Message    :8082 (Reactor + R2DBC) ─── WebClient + CB ──────────┘
-       │                    ▲  SSE /api/notifications/stream
-       └──────────────▶ File       :8086 ──────▶ Silo (S3/MinIO API) :9000
-                          │
-   ┌──────────────────────┴─────────── Kafka: 3 брокера (KRaft), RF=3, min.insync=2 ─────────────┐
+       └──────────────▶ Message    :8082 (Reactor + R2DBC) ─── WebClient + CB ──────────┘
+                            ▲  SSE /api/notifications/stream
+   ┌────────────────────────┴───────── Kafka: 3 брокера (KRaft), RF=3, min.insync=2 ─────────────┐
    │ school.user.events        user → assignment, grades (синхронизация ФИО)                      │
    │ school.assignment.events  assignment → message (уведомление классу о новом ДЗ)               │
    │ school.grade.events       grades → message (уведомление ученику и родителям об оценке)       │
-   │ school.file.events        file → message (файл загружен)                                    │
    │ school.notification.events message → все инстансы message (fan-out в SSE)                   │
    │ springCloudBus            config-server → все сервисы (обновление конфигурации)              │
    └───────────────────────────────────────────────────────────────────────────────────────────────┘
-Config Server :8888 (git config-repo) · Eureka :8761 · Kafka UI :8090 · S3 console :9001
+Config Server :8888 (git config-repo) · Eureka :8761 · Kafka UI :8090
 ```
 
 | Модуль | Ответственность | Стек |
@@ -48,10 +42,9 @@ Config Server :8888 (git config-repo) · Eureka :8761 · Kafka UI :8090 · S3 co
 | `libs/platform-common` | общий JWT (выпуск/проверка), роли, сервисные токены, контракты событий Kafka | Spring Security OAuth2 Resource Server, Nimbus JOSE, Spring Kafka |
 | `auth-service` | вход по логину/паролю, выпуск JWT, `/api/auth/me` | Spring MVC + Feign + Resilience4j |
 | `user-service` | пользователи (BCrypt), роли M:N, классы, учителя, ученики, родители, RBAC-политики | Spring MVC + JPA + Liquibase |
-| `assignment-service` | ДЗ и решения с фильтрацией по пользователю, события ДЗ | WebFlux + R2DBC |
+| `assignment-service` | ДЗ и текстовые решения с фильтрацией по пользователю, события ДЗ | WebFlux + R2DBC |
 | `grades-service` | оценки (автор ДЗ), просмотр по роли, событие `grade.published` | WebFlux + JPA |
 | `message-service` | сообщения, рассылки, уведомления из Kafka, SSE | WebFlux + R2DBC |
-| `file-service` | загрузка/скачивание/удаление файлов, права по владельцу/роли | Spring MVC + AWS SDK v2 (S3/MinIO) |
 | `api-gateway` | единая точка входа, JWT-фильтр, Swagger UI | Spring Cloud Gateway + WebFlux Security |
 | `config-server` | конфигурация из git + рассылка обновлений по Kafka | Spring Cloud Config + Bus Kafka |
 | `eureka-server` | service discovery | Spring Cloud Netflix Eureka |
@@ -82,25 +75,24 @@ Config Server :8888 (git config-repo) · Eureka :8761 · Kafka UI :8090 · S3 co
 
 | Замечание | Решение |
 |---|---|
-| «Сохранять файлы в S3» | `file-service` → Silo (S3/MinIO API, AWS SDK v2, path-style); владелец и имя — в metadata объекта |
-| «Сервисы должны узнавать об изменении через Kafka» | `school.user.events`: смена ФИО → assignment/grades обновляют свои копии; ДЗ/оценки/файлы → `message-service` |
+| «Сервисы должны узнавать об изменении через Kafka» | `school.user.events`: смена ФИО → assignment/grades обновляют свои копии; ДЗ/оценки → `message-service` |
 | «Notification сразу получал уведомления, а не запросом» | grades → Kafka вместо синхронного HTTP в message; клиент получает push по SSE `/api/notifications/stream` |
 | «Конфиги с Kafka должны подгружаться» | (1) настройки Kafka — в `config-repo/common`; (2) Spring Cloud Bus поверх Kafka: `POST :8888/actuator/busrefresh` → все сервисы перечитывают конфиг |
 
 ## Запуск
 
-Нужны Docker Compose, свободные порты `5432–5435`, `8080–8086`, `8090`, `8761`, `8888`, `9000–9001`.
+Нужны Docker Compose, свободные порты `5432–5435`, `8080–8085`, `8090`, `8761`, `8888`.
 
 ```bash
 cp .env.example .env
-# обязательно задайте JWT_SECRET (>= 32 байт) и S3_SECRET_KEY, например:
+# обязательно задайте JWT_SECRET (>= 32 байт), например:
 #   JWT_SECRET=$(openssl rand -base64 48)
 docker compose up -d --build
 docker compose ps          # дождитесь healthy у всех сервисов
 ```
 
 - API Gateway: http://localhost:8080, Swagger UI: http://localhost:8080/swagger-ui
-- Eureka: http://localhost:8761 · Kafka UI: http://localhost:8090 · MinIO: http://localhost:9001
+- Eureka: http://localhost:8761 · Kafka UI: http://localhost:8090
 
 ### Демо-учётки (Liquibase context `demo`, пароль у всех `Passw0rd!`)
 
@@ -189,12 +181,11 @@ Java 21, интеграционные тесты — Testcontainers (нужен 
 - `AuthApiIntegrationTest` — вход, 401 при неверном пароле, `/api/auth/me`;
 - `GatewaySecurityTest` — 401 без токена и с поддельным токеном, `/internal/**` закрыт;
 - `AssignmentServicesIntegrationTest`, `ReactiveGradeServiceIntegrationTest`,
-  `ReactiveMessageServiceIntegrationTest` — видимость данных по ролям;
-- `FileStorageServiceTest` — S3-метаданные, права, события.
+  `ReactiveMessageServiceIntegrationTest` — видимость данных по ролям.
 
 ## Конфигурация
 
 - `config-repo/common/application.yml` — Eureka, Kafka (acks=all, idempotence), Spring Cloud Bus, JWT, Resilience4j;
 - `config-repo/<service>/application.yml` — настройки сервиса;
-- секреты (`JWT_SECRET`, `S3_SECRET_KEY`, пароли БД) — только в `.env`, в git их нет:
+- секреты (`JWT_SECRET`, пароли БД) — только в `.env`, в git их нет:
   config-repo содержит плейсхолдеры `${JWT_SECRET}`, значение подставляет сам сервис.

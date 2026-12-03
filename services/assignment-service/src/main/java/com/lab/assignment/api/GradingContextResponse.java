@@ -7,7 +7,7 @@ public record GradingContextResponse(
         Long assignmentId,
         Long studentId,
         String studentName,
-        String contentUrl,
+        String content,
         LocalDateTime submittedAt,
         Long teacherId,
         Long teacherUserId,

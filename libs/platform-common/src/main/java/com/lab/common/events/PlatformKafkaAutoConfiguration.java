@@ -58,7 +58,7 @@ public class PlatformKafkaAutoConfiguration {
         String minIsr = String.valueOf(properties.minInsyncReplicas());
         return new KafkaAdmin.NewTopics(
                 java.util.stream.Stream.of(Topics.USER_EVENTS, Topics.ASSIGNMENT_EVENTS, Topics.GRADE_EVENTS,
-                                Topics.FILE_EVENTS, Topics.NOTIFICATION_EVENTS)
+                                Topics.NOTIFICATION_EVENTS)
                         .map(name -> TopicBuilder.name(name)
                                 .partitions(properties.partitions())
                                 .replicas(properties.replicationFactor())

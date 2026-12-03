@@ -138,24 +138,6 @@ services:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
     ports: ["${KAFKA_UI_PORT:-8090}:8080"]
 
-  # ------------------------------------------------------------------ S3-хранилище файлов
-  # Upstream MinIO удалил публичные образы в 2026 году. Silo — поддерживаемый
-  # совместимый fork: сохраняет S3/Admin API, MINIO_* env, консоль и формат тома.
-  minio:
-    <<: *app
-    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-school-minio}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?S3_SECRET_KEY is required (see .env.example)}
-    ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
-    volumes: [minio-data:/data]
-    healthcheck:
-      <<: *health
-      test: ["CMD", "mc", "ready", "local"]
-
   # ------------------------------------------------------------------ инфраструктура Spring Cloud
   eureka-server:
     <<: *app
@@ -285,26 +267,6 @@ services:
       <<: *health
       test: ["CMD-SHELL", "wget -q -O- http://localhost:8084/actuator/health | grep -q UP"]
 
-  file-service:
-    <<: *app
-    build:
-      context: .
-      args: {MODULE: services/file-service}
-    depends_on:
-      config-server: {condition: service_healthy}
-      minio: {condition: service_healthy}
-    environment:
-      <<: *spring-env
-      S3_ENDPOINT: http://minio:9000
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-school-minio}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY is required (see .env.example)}
-      S3_BUCKET: ${S3_BUCKET:-school-files}
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
-    ports: ["${FILE_PORT:-8086}:8086"]
-    healthcheck:
-      <<: *health
-      test: ["CMD-SHELL", "wget -q -O- http://localhost:8086/actuator/health | grep -q UP"]
-
   api-gateway:
     <<: *app
     build:
@@ -316,7 +278,6 @@ services:
       assignment-service: {condition: service_healthy}
       grades-service: {condition: service_healthy}
       message-service: {condition: service_healthy}
-      file-service: {condition: service_healthy}
     environment:
       <<: *spring-env
     ports: ["${GATEWAY_PORT:-8080}:8080"]
@@ -335,4 +296,3 @@ volumes:
   kafka-1-data:
   kafka-2-data:
   kafka-3-data:
-  minio-data:

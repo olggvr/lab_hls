@@ -14,7 +14,7 @@
     <version>3.0.0</version>
     <packaging>pom</packaging>
     <name>school-platform</name>
-    <description>School Management System — microservices (lab 3: JWT, RBAC, Kafka, S3)</description>
+    <description>School Management System — microservices (lab 3: JWT, RBAC, Kafka)</description>
 
     <modules>
         <module>libs/platform-common</module>
@@ -26,7 +26,6 @@
         <module>services/grades-service</module>
         <module>services/message-service</module>
         <module>services/auth-service</module>
-        <module>services/file-service</module>
     </modules>
 
     <properties>
@@ -37,7 +36,6 @@
         <springdoc.version>2.8.9</springdoc.version>
         <testcontainers.version>1.21.3</testcontainers.version>
         <jacoco.version>0.8.13</jacoco.version>
-        <aws-sdk.version>2.29.0</aws-sdk.version>
     </properties>
 
     <dependencyManagement>
@@ -53,13 +51,6 @@
                 <groupId>com.lab</groupId>
                 <artifactId>platform-common</artifactId>
                 <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>software.amazon.awssdk</groupId>
-                <artifactId>bom</artifactId>
-                <version>${aws-sdk.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
             </dependency>
             <dependency>
                 <groupId>org.testcontainers</groupId>

@@ -47,7 +47,7 @@ class GradePersistenceServiceTest {
         assertThat(saved.getTeacherId()).isEqualTo(20L);
         assertThat(saved.getAssignmentTitle()).isEqualTo("Homework");
         assertThat(saved.getSubjectName()).isEqualTo("Math");
-        assertThat(saved.getContentUrl()).isEqualTo("https://files.test/solution.pdf");
+        assertThat(saved.getContent()).isEqualTo("Подробное текстовое решение");
         assertThat(saved.getGrade()).isEqualTo(5);
         assertThat(saved.getGradedAt()).isNotNull();
     }
@@ -108,7 +108,7 @@ class GradePersistenceServiceTest {
 
     private static GradingContextResponse context(Long submissionId) {
         return new GradingContextResponse(
-                submissionId, 1L, 10L, "Student", "https://files.test/solution.pdf",
+                submissionId, 1L, 10L, "Student", "Подробное текстовое решение",
                 LocalDateTime.of(2026, 11, 4, 12, 0), 20L, 2L, "Teacher", "Homework", "Math");
     }
 

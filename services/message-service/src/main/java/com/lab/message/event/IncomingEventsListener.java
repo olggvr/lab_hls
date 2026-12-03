@@ -2,7 +2,6 @@ package com.lab.message.event;
 
 import com.lab.common.events.AssignmentEvent;
 import com.lab.common.events.EventReader;
-import com.lab.common.events.FileEvent;
 import com.lab.common.events.GradePublishedEvent;
 import com.lab.common.events.Topics;
 import com.lab.message.api.BroadcastAudience;
@@ -21,14 +20,12 @@ import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
-import java.util.List;
 
 /**
  * Уведомления по событиям других сервисов (асинхронно, вместо синхронного HTTP-вызова):
  * <ul>
  *     <li>{@value Topics#GRADE_EVENTS} — оценка -> ученику и родителям;</li>
- *     <li>{@value Topics#ASSIGNMENT_EVENTS} (CREATED) — новое ДЗ -> ученикам и родителям класса;</li>
- *     <li>{@value Topics#FILE_EVENTS} (UPLOADED) — файл загружен -> владельцу.</li>
+ *     <li>{@value Topics#ASSIGNMENT_EVENTS} (CREATED) — новое ДЗ -> ученикам и родителям класса.</li>
  * </ul>
  * Доставка at-least-once; дубли отсекаются по eventId (таблица processed_events) в той же транзакции.
  * Поток listener-контейнера Kafka не является event-loop Netty, поэтому ожидание результата допустимо.
@@ -73,19 +70,6 @@ public class IncomingEventsListener {
                                 + ", срок сдачи — " + event.dueDate() + ".",
                         audience.recipientIds()));
         handleOnce(event.eventId(), notification, MessageType.ASSIGNMENT_NOTIFICATION);
-    }
-
-    @KafkaListener(topics = Topics.FILE_EVENTS, groupId = "${spring.application.name}")
-    public void onFile(String payload) {
-        FileEvent event = reader.read(payload, FileEvent.class);
-        if (event.type() != FileEvent.Type.UPLOADED || event.ownerUserId() == null) {
-            return;
-        }
-        GradeNotificationRequest notification = new GradeNotificationRequest(
-                event.ownerUserId(), "File Service", "Файл загружен",
-                "Файл «" + event.filename() + "» (" + event.size() + " байт) сохранён в хранилище S3, id=" + event.fileId(),
-                List.of(event.ownerUserId()));
-        handleOnce(event.eventId(), Mono.just(notification), MessageType.FILE_NOTIFICATION);
     }
 
     private void handleOnce(String eventId, Mono<GradeNotificationRequest> notification, MessageType type) {

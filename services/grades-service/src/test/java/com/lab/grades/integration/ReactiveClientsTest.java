@@ -27,7 +27,7 @@ class ReactiveClientsTest {
             request.set(actual);
             return Mono.just(json("""
                     {"submissionId":10,"assignmentId":1,"studentId":2,"studentName":"Student",
-                     "contentUrl":"https://files.test/solution.pdf","teacherId":3,"teacherUserId":4,
+                     "content":"Подробное текстовое решение","teacherId":3,"teacherUserId":4,
                      "teacherName":"Teacher","assignmentTitle":"Homework","subjectName":"Math"}
                     """));
         }), passThroughCircuitBreaker());

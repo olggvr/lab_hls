@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Сквозная демонстрация ЛР3 через API Gateway: JWT, роли, логика по текущему пользователю,
-# Kafka-события, мгновенные уведомления (SSE), файлы в S3.
+# Kafka-события, мгновенные уведомления (SSE), текстовые решения ДЗ.
 # Требования: docker compose up -d --build уже выполнен, установлены curl и jq.
 set -euo pipefail
 
@@ -58,21 +58,18 @@ echo "чужой учитель (petrov) ставит оценку -> HTTP $(cod
   -H "Authorization: Bearer $(login petrov)" -H 'Content-Type: application/json' -d '{"studentId":1,"grade":2}')"
 
 step "7. Новое ДЗ -> assignment.CREATED в Kafka -> уведомления ученикам и родителям 7А"
-curl -s -X POST "$GW/api/assignments" -H "Authorization: Bearer $TEACHER" -H 'Content-Type: application/json' \
-  -d "{\"classId\":1,\"subjectId\":1,\"title\":\"Дроби\",\"description\":\"№ 1-5\",\"dueDate\":\"$(date -v+7d +%F 2>/dev/null || date -d '+7 days' +%F)\"}" | jq .
+NEW_ASSIGNMENT=$(curl -s -X POST "$GW/api/assignments" -H "Authorization: Bearer $TEACHER" -H 'Content-Type: application/json' \
+  -d "{\"classId\":1,\"subjectId\":1,\"title\":\"Дроби\",\"description\":\"№ 1-5\",\"dueDate\":\"$(date -v+7d +%F 2>/dev/null || date -d '+7 days' +%F)\"}")
+echo "$NEW_ASSIGNMENT" | jq .
+NEW_ASSIGNMENT_ID=$(echo "$NEW_ASSIGNMENT" | jq -r .id)
 sleep 3
 echo "Что пришло родителю по SSE:"; cat "$SSE_LOG"
 kill "$SSE_PID" 2>/dev/null || true
 
-step "8. Файл в S3 (MinIO) -> file.UPLOADED в Kafka"
-FILE=$(mktemp).txt; echo "Решение: x = 42" > "$FILE"
-UPLOAD=$(curl -s -X POST "$GW/api/files" -H "Authorization: Bearer $STUDENT" -F "file=@$FILE;type=text/plain")
-echo "$UPLOAD" | jq .
-FILE_ID=$(echo "$UPLOAD" | jq -r .id)
-echo "скачивает владелец        -> HTTP $(code -H "Authorization: Bearer $STUDENT" "$GW/api/files/$FILE_ID")"
-echo "скачивает учитель         -> HTTP $(code -H "Authorization: Bearer $TEACHER" "$GW/api/files/$FILE_ID")"
-echo "скачивает чужой родитель  -> HTTP $(code -H "Authorization: Bearer $OTHER_PARENT" "$GW/api/files/$FILE_ID")"
-echo "Объект в бакете MinIO:   http://localhost:9001 (логин/пароль — S3_ACCESS_KEY / S3_SECRET_KEY из .env)"
+step "8. Ученик отправляет текстовое решение ДЗ (без файлового сервиса)"
+curl -s -X POST "$GW/api/assignments/$NEW_ASSIGNMENT_ID/submissions" \
+  -H "Authorization: Bearer $STUDENT" -H 'Content-Type: application/json' \
+  -d '{"content":"1/2 + 1/3 = 5/6. Ответ: 5/6."}' | jq .
 
 step "9. Входящие родителя (уведомления уже лежат и в БД)"
 curl -s -H "Authorization: Bearer $PARENT" "$GW/api/messages/inbox?size=5" | jq '[.[] | {type, subject, body}]'

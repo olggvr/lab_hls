@@ -98,7 +98,7 @@ class AssignmentServicesIntegrationTest {
         StepVerifier.create(assignmentService.create(new AssignmentCreateRequest(
                         null, 31L, 41L, "Homework", "Description", LocalDate.now().plusDays(1)), teacher(21L))
                 .flatMap(assignment -> submissionService.submit(assignment.id(),
-                                new SubmissionCreateRequest(null, "https://files.test/solution.pdf"), student(61L))
+                                new SubmissionCreateRequest(null, "Полное текстовое решение"), student(61L))
                         .flatMap(submission -> submissionService.gradingContext(assignment.id(), 51L))))
                 .assertNext(context -> {
                     assertThat(context.teacherUserId()).isEqualTo(21L);
@@ -170,7 +170,7 @@ class AssignmentServicesIntegrationTest {
         scope(90L, "STUDENT", List.of(900L), List.of(38L));
 
         StepVerifier.create(submissionService.submit(assignment.id(),
-                        new SubmissionCreateRequest(901L, "https://files.test/x.pdf"), student(90L)))
+                        new SubmissionCreateRequest(901L, "Решение от имени другого ученика"), student(90L)))
                 .expectError(AccessDeniedException.class)
                 .verify();
     }
@@ -201,7 +201,7 @@ class AssignmentServicesIntegrationTest {
         assertThat(updated.title()).isEqualTo("Updated");
 
         var submission = submissionService.submit(first.id(),
-                new SubmissionCreateRequest(52L, "https://files.test/second.pdf"), SUPERVISOR).block();
+                new SubmissionCreateRequest(52L, "Второе текстовое решение"), SUPERVISOR).block();
         assertThat(submissionService.list(first.id(), teacher(22L)).collectList().block())
                 .extracting("id").contains(submission.id());
 
@@ -220,7 +220,7 @@ class AssignmentServicesIntegrationTest {
 
         var assignment = assignmentService.create(new AssignmentCreateRequest(
                 13L, 33L, 43L, "Lab", "Description", LocalDate.now().plusDays(5)), SUPERVISOR).block();
-        var request = new SubmissionCreateRequest(53L, "https://files.test/duplicate.pdf");
+        var request = new SubmissionCreateRequest(53L, "Повторное текстовое решение");
         assertThat(assignment).isNotNull();
         submissionService.submit(assignment.id(), request, SUPERVISOR).block();
 
@@ -239,7 +239,7 @@ class AssignmentServicesIntegrationTest {
         assertThat(assignment).isNotNull();
 
         StepVerifier.create(submissionService.submit(Long.MAX_VALUE,
-                        new SubmissionCreateRequest(54L, "https://files.test/missing.pdf"), SUPERVISOR))
+                        new SubmissionCreateRequest(54L, "Решение отсутствующего задания"), SUPERVISOR))
                 .expectErrorMessage("Домашнее задание id=" + Long.MAX_VALUE + " не найдено")
                 .verify();
         StepVerifier.create(submissionService.gradingContext(assignment.id(), 999L))

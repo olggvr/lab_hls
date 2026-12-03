@@ -24,13 +24,17 @@ CREATE TABLE IF NOT EXISTS submissions
     student_id      BIGINT       NOT NULL,
     student_user_id BIGINT       NOT NULL,
     student_name    VARCHAR(150) NOT NULL,
-    content_url     VARCHAR(500) NOT NULL,
+    -- Имя колонки сохранено для совместимости с БД прежней версии; теперь здесь обычный текст решения.
+    content_url     VARCHAR(5000) NOT NULL,
     submitted_at    TIMESTAMP    NOT NULL,
     status          VARCHAR(20)  NOT NULL CHECK (status IN ('SUBMITTED')),
     CONSTRAINT uq_submission UNIQUE (assignment_id, student_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_submissions_student ON submissions (student_id);
+
+-- Совместимое обновление уже существующего Docker volume с прежнего лимита URL в 500 символов.
+ALTER TABLE submissions ALTER COLUMN content_url TYPE VARCHAR(5000);
 
 INSERT INTO assignments
     (teacher_id, teacher_user_id, teacher_name, class_id, class_name, subject_id, subject_name,
@@ -48,6 +52,6 @@ WHERE NOT EXISTS (SELECT 1 FROM assignments WHERE id = 2);
 
 INSERT INTO submissions
     (assignment_id, student_id, student_user_id, student_name, content_url, submitted_at, status)
-SELECT 1, 1, 4, 'Смирнов Алексей', 'https://files.school.local/solutions/smirnov-linear.pdf',
+SELECT 1, 1, 4, 'Смирнов Алексей', 'x = 5; проверка: 2 * 5 + 3 = 13.',
        CURRENT_TIMESTAMP, 'SUBMITTED'
 WHERE NOT EXISTS (SELECT 1 FROM submissions WHERE assignment_id = 1 AND student_id = 1);

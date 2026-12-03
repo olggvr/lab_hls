@@ -100,7 +100,7 @@ public class ReactiveGradeService {
     private GradeResponse toResponse(GradeEntity grade, GradeAudienceResponse audience) {
         GradedSubmissionResponse submission = new GradedSubmissionResponse(
                 grade.getSubmissionId(), grade.getAssignmentId(), grade.getStudentId(), grade.getStudentName(),
-                grade.getContentUrl(), grade.getSubmittedAt(), grade.getGrade(), "GRADED", grade.getGradedAt());
+                grade.getContent(), grade.getSubmittedAt(), grade.getGrade(), "GRADED", grade.getGradedAt());
         return new GradeResponse(submission, "QUEUED", audience.recipientIds().size());
     }
 

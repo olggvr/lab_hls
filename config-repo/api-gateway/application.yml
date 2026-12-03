@@ -11,10 +11,6 @@ spring:
               uri: lb://auth-service
               predicates:
                 - Path=/api/auth/**
-            - id: file-service
-              uri: lb://file-service
-              predicates:
-                - Path=/api/files/**
             - id: notifications
               uri: lb://message-service
               predicates:
@@ -69,12 +65,6 @@ spring:
                 - Path=/docs/auth/v3/api-docs
               filters:
                 - StripPrefix=2
-            - id: file-docs
-              uri: lb://file-service
-              predicates:
-                - Path=/docs/file/v3/api-docs
-              filters:
-                - StripPrefix=2
           # ЛР3: автоматические маршруты /{service-id}/** выключены — наружу открыты только явные маршруты
           discovery:
             locator:
@@ -94,5 +84,3 @@ springdoc:
         url: /docs/grades/v3/api-docs
       - name: Message Service
         url: /docs/message/v3/api-docs
-      - name: File Service
-        url: /docs/file/v3/api-docs

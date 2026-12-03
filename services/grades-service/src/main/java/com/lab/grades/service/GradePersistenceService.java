@@ -28,7 +28,7 @@ public class GradePersistenceService {
         grade.setTeacherId(context.teacherId());
         grade.setAssignmentTitle(context.assignmentTitle());
         grade.setSubjectName(context.subjectName());
-        grade.setContentUrl(context.contentUrl());
+        grade.setContent(context.content());
         grade.setSubmittedAt(context.submittedAt());
         grade.setGrade(value);
         grade.setGradedAt(LocalDateTime.now());

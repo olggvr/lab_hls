@@ -25,3 +25,9 @@ spring:
 springdoc:
   api-docs:
     path: /v3/api-docs
+
+# Диагностика: каждый межсервисный запрос /internal/** (кто, что, статус, время) и отказы безопасности
+logging:
+  level:
+    com.lab.school.security: DEBUG
+    com.lab.school.controller.InternalRequestLoggingFilter: INFO

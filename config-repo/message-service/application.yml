@@ -19,3 +19,12 @@ spring:
 springdoc:
   api-docs:
     path: /v3/api-docs
+
+# Диагностика межсервисных вызовов (почему 503): вызов user-service, Circuit Breaker, выбор инстанса в Eureka
+logging:
+  level:
+    com.lab.message: DEBUG
+    com.lab.common.web: DEBUG
+    io.github.resilience4j: INFO
+    org.springframework.cloud.loadbalancer: DEBUG
+    org.springframework.cloud.client.circuitbreaker: DEBUG

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -20,6 +21,7 @@ import java.time.LocalDateTime;
 /**
  * 401/403 в том же JSON-формате, что и остальные ошибки API.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class SecurityErrorHandlers implements AuthenticationEntryPoint, AccessDeniedHandler {
@@ -29,6 +31,8 @@ public class SecurityErrorHandlers implements AuthenticationEntryPoint, AccessDe
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response,
                          AuthenticationException ex) throws IOException {
+        // частая причина отказа межсервисных вызовов: разный JWT_SECRET/issuer у сервисов или истёкший токен
+        log.warn("401 {} {}: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
         response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         write(response, request, HttpStatus.UNAUTHORIZED, "Требуется аутентификация: передайте действующий JWT");
     }
@@ -36,6 +40,7 @@ public class SecurityErrorHandlers implements AuthenticationEntryPoint, AccessDe
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
                        AccessDeniedException ex) throws IOException {
+        log.warn("403 {} {}: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
         write(response, request, HttpStatus.FORBIDDEN, "Недостаточно прав для операции");
     }
 

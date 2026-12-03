@@ -84,3 +84,9 @@ springdoc:
         url: /docs/grades/v3/api-docs
       - name: Message Service
         url: /docs/message/v3/api-docs
+
+# Диагностика: какой инстанс выбран и что вернул (503 самого Gateway = в Eureka нет инстанса сервиса)
+logging:
+  level:
+    org.springframework.cloud.loadbalancer: DEBUG
+    org.springframework.cloud.gateway.filter.ReactiveLoadBalancerClientFilter: DEBUG

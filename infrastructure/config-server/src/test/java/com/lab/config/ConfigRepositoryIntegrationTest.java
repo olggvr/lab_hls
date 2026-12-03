@@ -22,7 +22,6 @@ import static org.assertj.core.api.Assertions.assertThat;
         "eureka.client.enabled=false",
         "eureka.client.register-with-eureka=false",
         "eureka.client.fetch-registry=false",
-        "spring.cloud.bus.enabled=false"
 })
 class ConfigRepositoryIntegrationTest {
     private static final Path REMOTE_REPOSITORY;

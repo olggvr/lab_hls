@@ -49,3 +49,9 @@ resilience4j:
         # 4xx другого сервиса (нет прав, нет объекта) — это не отказ, CB его не считает
         ignoreExceptions:
           - com.lab.common.web.DownstreamRejectedException
+  # TimeLimiter Circuit Breaker: по умолчанию 1 с, первый вызов user-service дольше -> «недоступен»
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 5s
+        cancelRunningFuture: true

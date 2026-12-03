@@ -15,7 +15,6 @@ import java.util.List;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.cloud.config.enabled=false",
-        "spring.cloud.bus.enabled=false",
         "spring.cloud.discovery.enabled=false",
         "eureka.client.enabled=false",
         "app.security.jwt.secret=test-secret-test-secret-test-secret-0123456789"

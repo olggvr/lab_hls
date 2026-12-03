@@ -19,8 +19,3 @@ spring:
 springdoc:
   api-docs:
     path: /v3/api-docs
-
-app:
-  notifications:
-    # у каждого инстанса своя consumer group для доставки SSE (fan-out)
-    instance-group: message-sse-${random.uuid}
